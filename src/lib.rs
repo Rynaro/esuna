@@ -2,6 +2,7 @@
 //! runs the real tool, and shrinks stdout without rewriting conversation history.
 
 mod ansi;
+pub mod eval;
 mod exec;
 mod filters;
 mod guard;
@@ -44,6 +45,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
         "recall" => cmd_recall(&args[1..]),
         "hook" => cmd_hook(&args[1..]),
         "filters" => cmd_filters(&args[1..]),
+        "eval" => cmd_eval(&args[1..]),
         other if other.starts_with('-') => Err(format!("unknown flag {other}")),
         _ => Ok(execute(
             &args.iter().map(String::as_str).collect::<Vec<_>>(),
@@ -102,6 +104,49 @@ fn cmd_hook(args: &[String]) -> Result<i32, String> {
     }
 }
 
+fn cmd_eval(args: &[String]) -> Result<i32, String> {
+    let mut session = None;
+    let mut raw_usage = None;
+    let mut filtered_usage = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--" => {}
+            "--raw-usage" => {
+                i += 1;
+                let path = args.get(i).ok_or("usage: --raw-usage <file>")?;
+                raw_usage = Some(eval::read_usage(std::path::Path::new(path))?);
+            }
+            "--filtered-usage" => {
+                i += 1;
+                let path = args.get(i).ok_or("usage: --filtered-usage <file>")?;
+                filtered_usage = Some(eval::read_usage(std::path::Path::new(path))?);
+            }
+            other if other.starts_with('-') => return Err(format!("unknown flag {other}")),
+            other => session = Some(other.to_string()),
+        }
+        i += 1;
+    }
+    let session = session
+        .ok_or("usage: esuna eval <session.json> [--raw-usage <file> --filtered-usage <file>]")?;
+    let recall = tempfile_dir()?;
+    let report = eval::evaluate(
+        std::path::Path::new(&session),
+        &load_filters(),
+        &recall,
+        raw_usage,
+        filtered_usage,
+    )?;
+    print!("{}", eval::render_report(&report));
+    Ok(eval::report_status(&report))
+}
+
+fn tempfile_dir() -> Result<std::path::PathBuf, String> {
+    let dir = recall_dir().join("eval");
+    std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    Ok(dir)
+}
+
 fn cmd_filters(args: &[String]) -> Result<i32, String> {
     match args.first().map(String::as_str) {
         Some("test") => {
@@ -140,6 +185,7 @@ esuna {version} — filter agent command output
   esuna recall <hash>            print archived raw bytes
   esuna hook <agent>             PreToolUse adapter (claude, cursor, codex, opencode)
   esuna filters test             run inline filter fixtures
+  esuna eval <session.json>      compare raw and filtered session output
 
 ESUNA_DISABLED=1 on a command skips wrapping.
 ESUNA_RECALL_DIR sets the archive directory.

@@ -1,0 +1,13 @@
+{
+  "name": "cargo-failure",
+  "calls": [
+    {
+      "command": "cargo test",
+      "fixture": "tests/fixtures/cargo-test-fail.txt"
+    },
+    {
+      "command": "git diff",
+      "fixture": "tests/fixtures/git-diff-color.txt"
+    }
+  ]
+}
