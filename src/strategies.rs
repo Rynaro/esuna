@@ -20,6 +20,12 @@ pub struct Ctx<'a> {
     pub exit_code: i32,
 }
 
+impl<'a> Ctx<'a> {
+    pub fn new(command: &'a str, exit_code: i32) -> Self {
+        Self { command, exit_code }
+    }
+}
+
 pub struct Shown {
     pub text: String,
     pub archived: Option<std::path::PathBuf>,

@@ -15,7 +15,7 @@ fn split_exit(text: &str) -> (String, i32) {
 }
 
 fn body(id: &str, raw: &str, exit_code: i32, command: &str) -> String {
-    render_body(&filter(id), raw, &Ctx { command, exit_code })
+    render_body(&filter(id), raw, &Ctx::new(command, exit_code))
 }
 
 #[test]
@@ -152,10 +152,7 @@ fn lossy_output_points_at_the_original_bytes() {
     let shown = present(
         &filter("cargo-test"),
         &raw,
-        &Ctx {
-            command: "cargo test",
-            exit_code,
-        },
+        &Ctx::new("cargo test", exit_code),
         Some(dir.path()),
     );
     let pointer = shown.text.lines().last().expect("pointer");

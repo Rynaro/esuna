@@ -200,14 +200,14 @@ flowchart TD
 
 This checkout also vendors [Eidolons](https://github.com/Rynaro/eidolons) (`eidolons.yaml`, `AGENTS.md`, `.eidolons/`) so agents can work on Esuna. That cortex is development infrastructure, not the product.
 
-CI on `ubuntu-latest` with `dtolnay/rust-toolchain@stable`:
+CI on `ubuntu-latest` and `macos-14` (stable, with an MSRV 1.80 check) runs:
 
 ```bash
 cargo fmt --check
-```
-
-```bash
-cargo test
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo run --locked --quiet -- filters test
+cargo run --locked --quiet -- eval evals/sessions/cargo-failure.json
 ```
 
 Session fixtures for `esuna eval` live under `evals/sessions/`. Validate filters and a session locally:
@@ -224,9 +224,7 @@ esuna eval <session.json>
 
 - Version **0.1.0**, early and unpublished (`publish = false`).
 - No `cargo install` or crates.io story in-tree.
-- `Cargo.toml` declares **Apache-2.0**; a **LICENSE** file is not in the tree yet.
-- No `homepage`, `repository`, or `maintainers` fields in `Cargo.toml`.
-- No `rust-toolchain` file or `rust-version` field in `Cargo.toml`.
+- Licensed under Apache-2.0 (`LICENSE`). `Cargo.toml` records the repository, homepage, and MSRV 1.80.
 
 ## Related projects
 
@@ -236,6 +234,6 @@ esuna eval <session.json>
 
 ## License
 
-Apache License 2.0, as declared in `Cargo.toml`. A copy of the license text is not checked into this repository yet.
+Apache License 2.0. See [LICENSE](LICENSE). Copyright 2026 Henrique A. Lavezzo.
 
 <!-- provenance: scout sources — Cargo.toml, src/, filters/, hooks/, .github/workflows/ci.yml -->

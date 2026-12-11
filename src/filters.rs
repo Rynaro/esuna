@@ -138,10 +138,10 @@ fn parse_filter(text: &str) -> Result<Filter, String> {
     let pattern = Regex::new(&def.match_command).map_err(|err| err.to_string())?;
     let drop = compile_list(&def.drop)?;
     let keep = compile_list(&def.keep)?;
-    let filter_stderr = def.filter_stderr.unwrap_or(match def.strategy.as_str() {
-        "git-status" | "git-log" | "git-diff" | "grep" => false,
-        _ => true,
-    });
+    let filter_stderr = def.filter_stderr.unwrap_or(!matches!(
+        def.strategy.as_str(),
+        "git-status" | "git-log" | "git-diff" | "grep"
+    ));
     let tests = def
         .tests
         .into_iter()
@@ -177,10 +177,7 @@ pub fn run_filter_tests(filters: &[Filter]) -> Vec<String> {
     let mut failures = Vec::new();
     for filter in filters {
         for test in &filter.tests {
-            let ctx = Ctx {
-                command: &test.command,
-                exit_code: test.exit_code,
-            };
+            let ctx = Ctx::new(&test.command, test.exit_code);
             let got = render_body(filter, &test.input, &ctx);
             if got != test.expected {
                 failures.push(format!(

@@ -1,0 +1,3 @@
+# Keep `cargo update` on a Rust 1.80-compatible graph. Cargo 1.80 ignores this key.
+[resolver]
+incompatible-rust-versions = "fallback"

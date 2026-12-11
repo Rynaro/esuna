@@ -2,8 +2,15 @@
 name = "esuna"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.80"
+authors = ["Henrique A. Lavezzo"]
 description = "Cache-safe command output filter for coding agents"
 license = "Apache-2.0"
+repository = "https://github.com/Rynaro/esuna"
+homepage = "https://github.com/Rynaro/esuna"
+readme = "README.md"
+keywords = ["cli", "agents", "token-reduction", "llm", "developer-tools"]
+categories = ["command-line-utilities", "development-tools"]
 publish = false
 
 [[bin]]
@@ -19,3 +26,9 @@ toml = "0.8"
 
 [dev-dependencies]
 tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

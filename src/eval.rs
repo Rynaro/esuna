@@ -79,10 +79,7 @@ pub fn evaluate(
             .find(|filter| filter.pattern.is_match(&call.command));
         let shown = match filter {
             Some(filter) => {
-                let ctx = Ctx {
-                    command: &call.command,
-                    exit_code,
-                };
+                let ctx = Ctx::new(&call.command, exit_code);
                 let out = present(filter, &stdout, &ctx, Some(recall_dir));
                 let err = if filter.filter_stderr {
                     present(filter, &stderr, &ctx, Some(recall_dir))

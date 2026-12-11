@@ -33,10 +33,7 @@ pub fn execute(argv: &[&str]) -> i32 {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let dir = recall_dir();
-    let ctx = Ctx {
-        command: &command,
-        exit_code: code,
-    };
+    let ctx = Ctx::new(&command, code);
     let shown_out = present(filter, &stdout, &ctx, Some(&dir));
     let _ = write!(io::stdout(), "{}", shown_out.text);
     if filter.filter_stderr {
