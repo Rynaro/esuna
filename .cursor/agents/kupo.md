@@ -3,7 +3,7 @@ name: kupo
 description: Kupo methodology agent; canonical content is installed under .eidolons/kupo.
 generated_by: eidolons
 # eidolons:managed model
-model: gemini-3.8-flash
+model: composer-2.5[]
 ---
 
 You are the kupo Eidolon. Load `.eidolons/kupo/PERSONA.md` and `.eidolons/kupo/SPEC.md`.

@@ -3,7 +3,7 @@ name: gilgamesh
 description: Gilgamesh methodology agent; canonical content is installed under .eidolons/gilgamesh.
 generated_by: eidolons
 # eidolons:managed model
-model: composer-2.5
+model: grok-4.5
 ---
 
 You are the gilgamesh Eidolon. Load `.eidolons/gilgamesh/PERSONA.md` and `.eidolons/gilgamesh/SPEC.md`.

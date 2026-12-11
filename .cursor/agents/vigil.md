@@ -3,7 +3,7 @@ name: vigil
 description: VIGIL methodology agent; canonical content is installed under .eidolons/vigil.
 generated_by: eidolons
 # eidolons:managed model
-model: claude-fable-5-1
+model: grok-4.6
 ---
 
 You are the vigil Eidolon. Load `.eidolons/vigil/PERSONA.md` and `.eidolons/vigil/SPEC.md`.
