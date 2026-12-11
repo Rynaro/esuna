@@ -264,8 +264,9 @@ fn fixture_case(name: &str) -> (&'static str, &'static str) {
         "node-test.txt" => ("node-test", "node --test"),
         "git-status.txt" | "git-status-clean.txt" => ("git-status", "git status"),
         "git-log.txt" => ("git-log", "git log"),
-        "git-diff.txt" | "git-diff-color.txt" => ("git-diff", "git diff"),
-        "rg.txt" | "rg-color.txt" => ("grep", "rg"),
+        "git-diff.txt" | "git-diff-color.txt" | "git-diff-large.txt" => ("git-diff", "git diff"),
+        "rg.txt" | "rg-color.txt" | "grep-large.txt" => ("grep", "rg"),
+        "cargo-build-repeat-warnings.txt" => ("compiler", "cargo build"),
         other => panic!("no pipe case for {other}"),
     }
 }

@@ -1,0 +1,246 @@
+   Compiling esuna_warn v0.1.0 (/private/tmp/esuna-pr03-capture/warn)
+warning: unused variable: `x`
+ --> src/main.rs:2:9
+  |
+2 |     let x = 1;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+  |
+  = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `x`
+ --> src/main.rs:3:9
+  |
+3 |     let x = 1;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+ --> src/main.rs:4:9
+  |
+4 |     let x = 1;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+ --> src/main.rs:5:9
+  |
+5 |     let x = 1;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+ --> src/main.rs:6:9
+  |
+6 |     let x = 1;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+ --> src/main.rs:7:9
+  |
+7 |     let x = 1;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+ --> src/main.rs:8:9
+  |
+8 |     let x = 1;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+ --> src/main.rs:9:9
+  |
+9 |     let x = 1;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:10:9
+   |
+10 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:11:9
+   |
+11 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:12:9
+   |
+12 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:13:9
+   |
+13 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:14:9
+   |
+14 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:15:9
+   |
+15 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:16:9
+   |
+16 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:17:9
+   |
+17 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:18:9
+   |
+18 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:19:9
+   |
+19 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:20:9
+   |
+20 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:21:9
+   |
+21 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:22:9
+   |
+22 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:23:9
+   |
+23 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:24:9
+   |
+24 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:25:9
+   |
+25 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:26:9
+   |
+26 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:27:9
+   |
+27 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:28:9
+   |
+28 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:29:9
+   |
+29 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:30:9
+   |
+30 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:31:9
+   |
+31 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:32:9
+   |
+32 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:33:9
+   |
+33 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:34:9
+   |
+34 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:35:9
+   |
+35 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:36:9
+   |
+36 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:37:9
+   |
+37 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:38:9
+   |
+38 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:39:9
+   |
+39 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:40:9
+   |
+40 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `x`
+  --> src/main.rs:41:9
+   |
+41 |     let x = 1;
+   |         ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: `esuna_warn` (bin "esuna_warn") generated 40 warnings (run `cargo fix --bin "esuna_warn" -p esuna_warn` to apply 40 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.80s
+EXIT:0

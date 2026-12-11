@@ -1,9 +1,13 @@
 schema_version = 1
 id = "git-diff"
-description = "Strip ANSI from git diff and git show. Hunks stay intact."
+description = "Strip ANSI from git diff and git show. Cap large diffs and keep hunk headers."
 match = '^git\s+(?:diff|show)\b'
 strategy = "git-diff"
 tool = "git diff"
+
+[budget]
+max_lines = 800
+context = 1
 
 [[tests]]
 name = "strips bold and keeps the hunk"

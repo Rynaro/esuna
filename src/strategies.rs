@@ -1,4 +1,5 @@
 use crate::ansi::strip_ansi;
+use crate::budget;
 use crate::filters::Filter;
 use crate::guard::never_worse;
 use crate::recall;
@@ -56,20 +57,75 @@ pub fn apply(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> Candidate {
         "pytest" => drop_lines(raw, pytest_noise, filter, ctx),
         "node-test" => drop_lines(raw, node_noise, filter, ctx),
         "compiler" => drop_lines(raw, compiler_noise, filter, ctx),
-        "linter" => linter(raw, filter, ctx),
-        "git-status" => git_status(raw),
-        "git-log" => git_log(raw, ctx.command),
-        "git-diff" | "grep" => Candidate {
-            text: strip_ansi(raw),
-            fidelity: Fidelity::Lossless,
-        },
+        "linter" => finalize(linter(raw, filter, ctx), filter, ctx),
+        "git-status" => finalize(git_status(raw), filter, ctx),
+        "git-log" => finalize(git_log(raw, ctx.command), filter, ctx),
+        "git-diff" => ansi_then(raw, filter, ctx, true),
+        "grep" => ansi_then(raw, filter, ctx, false),
         "pkg" => drop_lines(raw, pkg_noise, filter, ctx),
         "lines" => lines_mode(raw, filter, ctx),
-        _ => Candidate {
-            text: raw.to_string(),
-            fidelity: Fidelity::Lossless,
-        },
+        _ => finalize(
+            Candidate {
+                text: raw.to_string(),
+                fidelity: Fidelity::Lossless,
+            },
+            filter,
+            ctx,
+        ),
     }
+}
+
+/// A grep shaper must see every line. Budgeting is skipped there so the pipe
+/// stays lossless; head and tail still receive the budgeted body.
+fn budget_suppressed(ctx: &Ctx<'_>) -> bool {
+    matches!(ctx.pipe, Some(PipeKind::Grep))
+}
+
+fn finalize(candidate: Candidate, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
+    if budget_suppressed(ctx) {
+        return candidate;
+    }
+    let Some(limits) = budget::effective(&filter.strategy, filter.budget.as_ref()) else {
+        return candidate;
+    };
+    let text = if filter.strategy == "git-diff" {
+        budget::apply_diff(&candidate.text, &limits, ctx.exit_code)
+    } else {
+        budget::apply(&candidate.text, &limits, ctx.exit_code)
+    };
+    let fidelity = if text == candidate.text {
+        candidate.fidelity
+    } else {
+        Fidelity::Lossy
+    };
+    Candidate { text, fidelity }
+}
+
+fn ansi_then(raw: &str, filter: &Filter, ctx: &Ctx<'_>, diff: bool) -> Candidate {
+    let stripped = strip_ansi(raw);
+    if budget_suppressed(ctx) {
+        return Candidate {
+            text: stripped,
+            fidelity: Fidelity::Lossless,
+        };
+    }
+    let Some(limits) = budget::effective(&filter.strategy, filter.budget.as_ref()) else {
+        return Candidate {
+            text: stripped,
+            fidelity: Fidelity::Lossless,
+        };
+    };
+    let text = if diff {
+        budget::apply_diff(&stripped, &limits, ctx.exit_code)
+    } else {
+        budget::apply(&stripped, &limits, ctx.exit_code)
+    };
+    let fidelity = if text == stripped {
+        Fidelity::Lossless
+    } else {
+        Fidelity::Lossy
+    };
+    Candidate { text, fidelity }
 }
 
 pub fn render_body(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> String {
@@ -156,15 +212,23 @@ fn finish(raw: &str, kept: Vec<&str>, filter: &Filter, ctx: &Ctx<'_>) -> Candida
                 .ok_line
                 .clone()
                 .unwrap_or_else(|| format!("{}: ok", filter.tool));
-            return Candidate {
-                text: format!("{line}\n"),
-                fidelity: Fidelity::Lossy,
-            };
+            return finalize(
+                Candidate {
+                    text: format!("{line}\n"),
+                    fidelity: Fidelity::Lossy,
+                },
+                filter,
+                ctx,
+            );
         }
-        return Candidate {
-            text: String::new(),
-            fidelity: Fidelity::Lossy,
-        };
+        return finalize(
+            Candidate {
+                text: String::new(),
+                fidelity: Fidelity::Lossy,
+            },
+            filter,
+            ctx,
+        );
     }
     let text = format!("{}\n", collapsed.join("\n"));
     let fidelity = if text == raw {
@@ -172,7 +236,7 @@ fn finish(raw: &str, kept: Vec<&str>, filter: &Filter, ctx: &Ctx<'_>) -> Candida
     } else {
         Fidelity::Lossy
     };
-    Candidate { text, fidelity }
+    finalize(Candidate { text, fidelity }, filter, ctx)
 }
 
 fn collapse(lines: Vec<&str>) -> Vec<&str> {

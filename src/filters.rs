@@ -1,3 +1,4 @@
+use crate::budget::Budget;
 use crate::strategies::{render_body, Ctx};
 use regex::Regex;
 use serde::Deserialize;
@@ -13,6 +14,7 @@ pub struct Filter {
     pub drop: Vec<Regex>,
     pub keep: Vec<Regex>,
     pub filter_stderr: bool,
+    pub budget: Option<Budget>,
     pub tests: Vec<FilterTest>,
 }
 
@@ -54,6 +56,8 @@ struct FileDef {
     keep: Vec<String>,
     #[serde(default)]
     filter_stderr: Option<bool>,
+    #[serde(default)]
+    budget: Option<Budget>,
     #[serde(default)]
     tests: Vec<TestDef>,
 }
@@ -215,6 +219,7 @@ pub(crate) fn parse_filter(text: &str) -> Result<Filter, String> {
         drop,
         keep,
         filter_stderr,
+        budget: def.budget,
         tests,
     })
 }
@@ -283,6 +288,7 @@ mod tests {
             drop: drop.iter().map(|pat| Regex::new(pat).unwrap()).collect(),
             keep: keep.iter().map(|pat| Regex::new(pat).unwrap()).collect(),
             filter_stderr: false,
+            budget: None,
             tests: Vec::new(),
         }
     }

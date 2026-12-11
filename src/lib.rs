@@ -2,6 +2,7 @@
 //! runs the real tool, and shrinks stdout without rewriting conversation history.
 
 mod ansi;
+pub mod budget;
 mod cmd_trust;
 mod config;
 pub mod eval;

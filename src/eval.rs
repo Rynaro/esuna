@@ -180,12 +180,52 @@ pub fn fidelity_violations(command: &str, raw: &str, shown: &str, exit_code: i32
     if body.trim().is_empty() && !raw.trim().is_empty() {
         violations.push(format!("{command}: filtered failure is empty"));
     }
-    for marker in ["assertion", "panicked at", "error:", "error["] {
+    for marker in [
+        "assertion",
+        "panicked at",
+        "error:",
+        "error[",
+        "FAILED",
+        "Traceback",
+        "FAIL:",
+    ] {
         if raw.contains(marker) && !body.contains(marker) {
             violations.push(format!("{command}: dropped {marker}"));
         }
     }
+    let has_pointer = shown.lines().any(|line| line.starts_with("raw: "));
+    for line in raw.lines() {
+        if !crate::budget::is_must_keep(line) {
+            continue;
+        }
+        if kept_must_line(&body, line, has_pointer) {
+            continue;
+        }
+        let preview: String = line.chars().take(80).collect();
+        violations.push(format!("{command}: dropped must-keep line: {preview}"));
+    }
     violations
+}
+
+fn kept_must_line(body: &str, line: &str, has_pointer: bool) -> bool {
+    if line.is_empty() {
+        return true;
+    }
+    body.lines()
+        .any(|shown| shown == line || (has_pointer && folded_from(shown, line)))
+}
+
+fn folded_from(shown: &str, line: &str) -> bool {
+    let Some(rest) = shown.strip_prefix(line) else {
+        return false;
+    };
+    let Some(rest) = rest.strip_prefix("  (\u{00d7}") else {
+        return false;
+    };
+    let Some(count) = rest.strip_suffix(')') else {
+        return false;
+    };
+    !count.is_empty() && count.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 pub fn compare_usage(raw: Usage, filtered: Usage) -> UsageVerdict {
@@ -260,6 +300,26 @@ mod tests {
         let violations = fidelity_violations("cargo test", raw, shown, 101);
         assert!(violations.iter().any(|item| item.contains("assertion")));
         assert!(violations.iter().any(|item| item.contains("panicked at")));
+    }
+
+    #[test]
+    fn failure_markers_and_a_folded_must_keep_line() {
+        let raw = "Traceback (most recent call last):\nFAILED test_x\n--- FAIL: TestBad\n";
+        let shown = "ok\n";
+        let violations = fidelity_violations("pytest", raw, shown, 1);
+        assert!(violations.iter().any(|item| item.contains("Traceback")));
+        assert!(violations.iter().any(|item| item.contains("FAILED")));
+        assert!(violations.iter().any(|item| item.contains("FAIL:")));
+
+        let raw = "error: boom\nerror: boom\nerror: boom\n";
+        let folded = "error: boom  (\u{00d7}3)\n";
+        assert!(
+            !fidelity_violations("cargo build", raw, folded, 1).is_empty(),
+            "a fold without a pointer drops the copies"
+        );
+        let with_pointer = format!("{folded}raw: /tmp/x bytes=3 lines=3 exit=1\n");
+        let violations = fidelity_violations("cargo build", raw, &with_pointer, 1);
+        assert!(violations.is_empty(), "{violations:?}");
     }
 
     #[test]

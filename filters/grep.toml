@@ -1,9 +1,18 @@
 schema_version = 1
 id = "grep"
-description = "Strip ANSI from rg and grep. Matches stay line-faithful."
+description = "Strip ANSI from rg and grep. Cap long match lists and keep failure lines."
 match = '^(?:rg|grep)\b'
 strategy = "grep"
 tool = "rg"
+
+[budget]
+max_lines = 200
+head = 120
+tail = 40
+max_line_len = 300
+dedup = "consecutive"
+dedup_min = 3
+context = 0
 
 [[tests]]
 name = "strips color and keeps both matches"
