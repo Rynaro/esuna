@@ -2,7 +2,7 @@ use crate::strategies::{render_body, Ctx};
 use regex::Regex;
 use serde::Deserialize;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub struct Filter {
     pub id: String,
@@ -94,10 +94,40 @@ pub fn builtin_filters() -> Vec<Filter> {
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Env,
+    Project,
+    User,
+}
+
+pub struct Source {
+    pub origin: Origin,
+    pub path: PathBuf,
+    pub text: String,
+}
+
 pub fn load_filters() -> Vec<Filter> {
     let mut filters = builtin_filters();
-    for text in user_sources() {
-        let Ok(filter) = parse_filter(&text) else {
+    let found = sources();
+    let store = if found.iter().any(|source| source.origin == Origin::Project) {
+        Some(crate::trust::load_store())
+    } else {
+        None
+    };
+    let root = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| crate::trust::project_root(&cwd));
+    for source in found {
+        if source.origin == Origin::Project {
+            let (Some(root), Some(store)) = (root.as_ref(), store.as_ref()) else {
+                continue;
+            };
+            if !store.allows(root, &source.path, &source.text) {
+                continue;
+            }
+        }
+        let Ok(filter) = parse_filter(&source.text) else {
             eprintln!("esuna: skipped a filter file that did not parse");
             continue;
         };
@@ -110,37 +140,47 @@ pub fn load_filters() -> Vec<Filter> {
     filters
 }
 
-fn user_sources() -> Vec<String> {
+pub fn sources() -> Vec<Source> {
     let mut out = Vec::new();
     if let Ok(path) = std::env::var("ESUNA_FILTERS") {
-        push_path(&mut out, Path::new(&path));
+        if !path.is_empty() {
+            push_source(&mut out, Origin::Env, Path::new(&path));
+        }
     }
-    push_path(&mut out, Path::new(".esuna/filters.toml"));
-    if let Ok(entries) = fs::read_dir(".esuna/filters") {
-        let mut files: Vec<_> = entries.filter_map(|entry| entry.ok()).collect();
-        files.sort_by_key(|entry| entry.file_name());
-        for entry in files {
-            push_path(&mut out, &entry.path());
+    if std::env::var("ESUNA_NO_PROJECT_FILTERS").ok().as_deref() != Some("1") {
+        if let Ok(cwd) = std::env::current_dir() {
+            if let Some(root) = crate::trust::project_root(&cwd) {
+                for path in crate::trust::project_filter_files(&root) {
+                    push_source(&mut out, Origin::Project, &path);
+                }
+            }
         }
     }
     if let Ok(home) = std::env::var("HOME") {
-        push_path(
-            &mut out,
-            &Path::new(&home).join(".config/esuna/filters.toml"),
-        );
+        if !home.is_empty() {
+            push_source(
+                &mut out,
+                Origin::User,
+                &Path::new(&home).join(".config/esuna/filters.toml"),
+            );
+        }
     }
     out
 }
 
-fn push_path(out: &mut Vec<String>, path: &Path) {
+fn push_source(out: &mut Vec<Source>, origin: Origin, path: &Path) {
     if path.is_file() && path.extension().is_some_and(|ext| ext == "toml") {
         if let Ok(text) = fs::read_to_string(path) {
-            out.push(text);
+            out.push(Source {
+                origin,
+                path: path.to_path_buf(),
+                text,
+            });
         }
     }
 }
 
-fn parse_filter(text: &str) -> Result<Filter, String> {
+pub(crate) fn parse_filter(text: &str) -> Result<Filter, String> {
     let def: FileDef = toml::from_str(text).map_err(|err| err.to_string())?;
     if def.schema_version != 1 {
         return Err(format!("{}: unsupported schema", def.id));
@@ -187,6 +227,7 @@ fn compile_list(patterns: &[String]) -> Result<Vec<Regex>, String> {
 }
 
 pub fn run_filter_tests(filters: &[Filter]) -> Vec<String> {
+    note_untrusted_project_filters();
     let mut failures = Vec::new();
     for filter in filters {
         for test in &filter.tests {
@@ -203,6 +244,29 @@ pub fn run_filter_tests(filters: &[Filter]) -> Vec<String> {
         }
     }
     failures
+}
+
+fn note_untrusted_project_filters() {
+    if std::env::var("ESUNA_NO_PROJECT_FILTERS").ok().as_deref() == Some("1") {
+        return;
+    }
+    let Ok(cwd) = std::env::current_dir() else {
+        return;
+    };
+    let Some(root) = crate::trust::project_root(&cwd) else {
+        return;
+    };
+    let files = crate::trust::inspect(&root);
+    if files.is_empty() {
+        return;
+    }
+    let store = crate::trust::load_store();
+    for file in files {
+        let label = store.label(&root, &file);
+        if label != "trusted" {
+            eprintln!("esuna: {label} {}", file.relative);
+        }
+    }
 }
 
 #[cfg(test)]

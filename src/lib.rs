@@ -2,6 +2,8 @@
 //! runs the real tool, and shrinks stdout without rewriting conversation history.
 
 mod ansi;
+mod cmd_trust;
+mod config;
 pub mod eval;
 mod exec;
 mod filters;
@@ -9,14 +11,19 @@ mod guard;
 mod hook;
 mod pipe;
 mod recall;
+pub mod redact;
 mod rewrite;
 mod strategies;
 mod tokens;
+mod trust;
 
 pub use exec::execute;
 pub use filters::{builtin_filters, load_filters, run_filter_tests, Filter};
 pub use hook::hook_response;
-pub use recall::{recall_dir, store, Recall};
+pub use recall::{
+    list_entries, pointer, prune, read_archive, recall_dir, resolve, store, store_with, Recall,
+    RecallPolicy,
+};
 pub use rewrite::rewrite;
 pub use strategies::{apply, present, render_body, Candidate, Ctx, Fidelity, PipeKind};
 pub use tokens::estimate_tokens;
@@ -44,6 +51,8 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
     match args[0].as_str() {
         "rewrite" => Ok(cmd_rewrite(&args[1..])),
         "recall" => cmd_recall(&args[1..]),
+        "trust" => cmd_trust::cmd_trust(&args[1..]),
+        "untrust" => cmd_trust::cmd_untrust(&args[1..]),
         "hook" => cmd_hook(&args[1..]),
         "filters" => cmd_filters(&args[1..]),
         "eval" => cmd_eval(&args[1..]),
@@ -85,21 +94,76 @@ fn cmd_rewrite(args: &[String]) -> i32 {
 }
 
 fn cmd_recall(args: &[String]) -> Result<i32, String> {
-    let id = args
-        .iter()
-        .find(|a| *a != "--")
-        .ok_or_else(|| "usage: esuna recall <hash>".to_string())?;
+    let mut list = false;
+    let mut json = false;
+    let mut do_prune = false;
+    let mut id: Option<&str> = None;
+    for arg in args {
+        match arg.as_str() {
+            "--" => {}
+            "--list" => list = true,
+            "--json" => json = true,
+            "--prune" => do_prune = true,
+            other if other.starts_with('-') => return Err(format!("unknown flag {other}")),
+            other => {
+                if id.is_some() {
+                    return Err("usage: esuna recall <hash|prefix|path>".into());
+                }
+                id = Some(other);
+            }
+        }
+    }
+    if json && !list {
+        return Err("usage: esuna recall --list [--json]".into());
+    }
     let dir = recall_dir();
-    let path = if std::path::Path::new(id).is_file() {
-        std::path::PathBuf::from(id)
-    } else {
-        dir.join(format!("{id}.raw"))
-    };
-    let bytes = std::fs::read(&path).map_err(|_| format!("no recall file for {id}"))?;
+    if do_prune {
+        let _ = prune(&dir, &RecallPolicy::from_env());
+    }
+    if list {
+        print_recall_list(&dir, json)?;
+        return Ok(0);
+    }
+    if do_prune {
+        return Ok(0);
+    }
+    let id = id.ok_or("usage: esuna recall <hash|prefix|path>")?;
+    let path = resolve(&dir, id)?;
+    let bytes = read_archive(&path)?;
     let mut stdout = std::io::stdout().lock();
     use std::io::Write;
-    stdout.write_all(&bytes).map_err(|e| e.to_string())?;
+    stdout.write_all(&bytes).map_err(|err| err.to_string())?;
     Ok(0)
+}
+
+fn print_recall_list(dir: &std::path::Path, json: bool) -> Result<(), String> {
+    let rows = list_entries(dir);
+    if json {
+        let body: Vec<RecallListRow> = rows
+            .iter()
+            .map(|row| RecallListRow {
+                hash: row.hash.clone(),
+                bytes: row.bytes,
+                path: row.path.display().to_string(),
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&body).map_err(|err| err.to_string())?
+        );
+        return Ok(());
+    }
+    for row in rows {
+        println!("{}  {}  {}", row.hash, row.bytes, row.path.display());
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct RecallListRow {
+    hash: String,
+    bytes: u64,
+    path: String,
 }
 
 fn cmd_hook(args: &[String]) -> Result<i32, String> {
@@ -204,7 +268,15 @@ esuna {version} — filter agent command output
   esuna <tool> [args...]         run the tool and filter its output
   esuna --then '<shaper>' [--] <tool> [args...]
                                  run the tool, then head, tail, or grep
-  esuna recall <hash>            print archived raw bytes
+  esuna recall <hash|prefix|path>
+                                 print archived raw bytes
+                                 --list [--json]   list the archive
+                                 --prune           delete expired and over-cap files
+  esuna trust [--path dir] [--yes]
+                                 approve project .esuna filters
+  esuna trust --status [--path dir] [--json]
+                                 exit 1 when a project filter is untrusted
+  esuna untrust [--path dir]     forget project filter approval
   esuna hook <agent>             PreToolUse adapter (claude, cursor, codex, opencode)
   esuna filters test             run inline filter fixtures
   esuna eval <session.json>      compare raw and filtered session output

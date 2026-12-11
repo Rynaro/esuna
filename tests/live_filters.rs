@@ -163,7 +163,8 @@ fn lossy_output_points_at_the_original_bytes() {
     );
     assert!(pointer.contains(&format!("exit={exit_code}")), "{pointer}");
     let path = pointer.split_whitespace().nth(1).unwrap();
-    let archived = std::fs::read_to_string(path).unwrap();
+    let archived =
+        String::from_utf8(esuna::read_archive(std::path::Path::new(path)).unwrap()).unwrap();
     assert_eq!(archived, raw);
     assert!(archived.contains("Compiling"));
 }

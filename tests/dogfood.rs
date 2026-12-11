@@ -216,11 +216,8 @@ fn recall_hash(shown: &str) -> String {
         .find(|line| line.starts_with("raw: "))
         .expect("recall pointer");
     let path = line.split_whitespace().nth(1).unwrap();
-    Path::new(path)
-        .file_stem()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned()
+    let name = Path::new(path).file_name().unwrap().to_string_lossy();
+    name.split('.').next().unwrap().to_string()
 }
 
 #[test]

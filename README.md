@@ -91,7 +91,10 @@ Esuna rewrites matched command segments; it does not auto-approve execution. Cla
 | `esuna rewrite -- <command>` | Print rewritten command on stdout |
 | `esuna <tool> [args...]` | Run the real tool and present filtered stdout |
 | `esuna --then '<shaper>' [--] <tool> [args...]` | Filter the tool, then run `head`, `tail`, or `grep` on that stdout |
-| `esuna recall <hash>` | Restore archived bytes for a pointer hash |
+| `esuna recall <hash\|prefix\|path>` | Restore archived bytes. `--list [--json]`, `--prune` |
+| `esuna trust [--path dir] [--yes]` | Approve repo-local `.esuna/` filters |
+| `esuna trust --status [--json]` | Exit 1 when a project filter is untrusted |
+| `esuna untrust [--path dir]` | Forget a project's filter approval |
 | `esuna hook <agent>` | Host hook (`claude`, `cursor`, `codex`, `opencode`); reads JSON from stdin for Claude/Cursor/Codex |
 | `esuna filters test` | Run filter fixture tests |
 | `esuna eval <session.json>` | Evaluate a session fixture |
@@ -118,7 +121,7 @@ usage: esuna filters test
 | Code | When |
 |------|------|
 | **0** | Help, version; successful hook; `filters test` ok; `eval` ok or not recorded |
-| **1** | `rewrite` untouched; `filters test` failures; `eval` fidelity violations; dispatch error |
+| **1** | `rewrite` untouched; `filters test` failures; `eval` fidelity violations; dispatch error; `trust` without `--yes` off a terminal; `trust --status` when a project filter is untrusted |
 | **2** | Execute missing command; unsupported `--then` shaper; `eval` MoreTurns / CacheFracture |
 | **3** | `rewrite` produced a rewritten command |
 | **127** | Child spawn failure |
@@ -170,7 +173,7 @@ Built-in rules (from filter metadata):
 
 **Strategies**: `rust-test`, `go-test`, `pytest`, `node-test`, `compiler`, and `pkg` drop noisy lines and keep failures. `linter` strips ANSI and on exit 0 may emit `ok_line` or `{tool}: clean` unless a clean JSON array is smaller. `git-status` shortens a clean tree and drops hint lines. `git-log` keeps hash, date, and subject unless `-p`/`--patch` (then ANSI-strip only). `git-diff` and `grep` are lossless ANSI strip. `lines` is keep/drop regex mode. Unknown strategy returns raw.
 
-**Overrides** load from: `.esuna/filters.toml` (project), sorted `.esuna/filters/*.toml`, `~/.config/esuna/filters.toml` (user), and `ESUNA_FILTERS` for an extra or override TOML path. Schema: `schema_version = 1` with fields `id`, `description`, `match`, `strategy`, `tool`, and optional `ok_line`, `drop`, `keep`, `filter_stderr`, `tests`. `.gitignore` does not ignore `.esuna/` or recall storage.
+**Overrides** load from `$ESUNA_FILTERS`, then trusted project files (`.esuna/filters.toml` and sorted `.esuna/filters/*.toml`), then `~/.config/esuna/filters.toml`. A later source replaces an earlier filter with the same `id`. Project files load only after `esuna trust` records their SHA-256. Schema: `schema_version = 1` with fields `id`, `description`, `match`, `strategy`, `tool`, and optional `ok_line`, `drop`, `keep`, `filter_stderr`, `tests`. `.gitignore` does not ignore `.esuna/` or recall storage.
 
 ## Configuration
 
@@ -178,17 +181,34 @@ Built-in rules (from filter metadata):
 |-----------------|--------|
 | `ESUNA_DISABLED=1` | Skip wrapping (rewrite and hooks) |
 | `ESUNA_RECALL_DIR` | Archive directory for lossy filter output |
-| `ESUNA_FILTERS` | Extra or override filter TOML |
+| `ESUNA_FILTERS` | Extra or override filter TOML (user-controlled; no trust prompt) |
 | `ESUNA_BIN` | Absolute path to `esuna` for hooks when executable |
 | `ESUNA_PIPE_STATUS` | `propagate` (default) exits with the tool status when it is non-zero, otherwise the shaper status. `shell` exits with the shaper status only. `propagate` is deliberately not POSIX, so an upstream failure is not hidden by `tail` or `head` |
+| `ESUNA_TRUST_FILE` | Project-filter trust store (default `$HOME/.config/esuna/trust.json`) |
+| `ESUNA_NO_PROJECT_FILTERS=1` | Ignore `.esuna/` filters even after they are trusted |
+| `ESUNA_CONFIG` | User config TOML (default `$HOME/.config/esuna/config.toml`) |
+| `ESUNA_RECALL_MAX_BYTES` | Cap on the archive directory (default 256 MiB) |
+| `ESUNA_RECALL_MAX_ENTRY_BYTES` | Max uncompressed size of one archive entry (default 32 MiB) |
+| `ESUNA_RECALL_TTL_DAYS` | Delete archived output older than this many days (default 14) |
+| `ESUNA_RECALL_COMPRESS` | `1` (default) stores gzip, `0` stores plain bytes |
+| `ESUNA_RECALL_REDACT` | `1` (default) redacts secrets before they are archived, `0` stores verbatim |
 
 **Recall directory** (first match): `ESUNA_RECALL_DIR` if set and non-empty; else `$HOME/.local/share/esuna/recall` when `HOME` is set; else `.esuna/recall`.
 
-Pointer line format:
+An entry larger than the per-entry cap is not stored; the host sees the original output. After a successful store, esuna prunes expired files and then the oldest files until the directory is within the size cap, at most once every 10 minutes. `esuna recall --prune` prunes immediately. The entry just written, `<dir>/eval/`, and dotfiles are kept.
+
+User config is `[recall]` in `$ESUNA_CONFIG` or `$HOME/.config/esuna/config.toml` (`max_total_bytes`, `max_entry_bytes`, `ttl_days`, `compress`, `redact`). There is no project-level config file. Environment variables override the file. A config that does not parse is ignored and the defaults above apply.
+
+**Project filters.** The project root is the nearest ancestor of the working directory that contains `.esuna/`, never `$HOME` itself. `esuna trust` records the SHA-256 of each project filter file under the canonical root. Editing a file or adding a new one clears that approval. A `.esuna` symlink that resolves outside the root is not trusted. Nothing is auto-trusted. Untrusted files are skipped on `rewrite`, `hook`, and normal execution; `esuna trust --status` reports each file as `trusted`, `untrusted (new)`, or `untrusted (modified)` and exits 0 only when every file is trusted or there are none. Off a terminal, `esuna trust` exits 1 unless `--yes` is passed. `$ESUNA_FILTERS` and `~/.config/esuna/filters.toml` do not use this gate.
+
+Pointer line format. `bytes` and `lines` describe the original command output. `redacted=N` is appended when the archived copy replaced N secrets:
 
 ```text
 raw: {path} bytes={n} lines={n} exit={exit_code}
+raw: {path} bytes={n} lines={n} exit={exit_code}  redacted={n}
 ```
+
+Redaction runs only on bytes written to the archive, never on output shown to the host. It is best-effort (common cloud, GitHub, Slack, JWT, bearer, private-key, URL-credential, and assignment shapes). A redacted archive is not byte-identical to the original command output; `redacted=N` is how the agent can tell.
 
 ## Architecture
 

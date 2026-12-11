@@ -135,11 +135,13 @@ fn recall_prints_the_archived_bytes() {
         .lines()
         .find(|line| line.starts_with("raw: "))
         .unwrap_or_else(|| panic!("missing recall pointer in {stdout}"));
-    let hash = std::path::Path::new(pointer.split_whitespace().nth(1).unwrap())
-        .file_stem()
-        .unwrap();
+    let name = std::path::Path::new(pointer.split_whitespace().nth(1).unwrap())
+        .file_name()
+        .unwrap()
+        .to_string_lossy();
+    let hash = name.split('.').next().unwrap();
     let recalled = esuna()
-        .args(["recall", hash.to_str().unwrap()])
+        .args(["recall", hash])
         .env("ESUNA_RECALL_DIR", recall.path())
         .output()
         .unwrap();
