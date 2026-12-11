@@ -52,6 +52,28 @@ Esuna targets **cache-safe** filtering: shrink repetitive success noise while ke
 
 `esuna eval <session.json>` runs session fixtures under `evals/sessions/` and can report fidelity violations (exit **1**) or conditions such as **CacheFracture** and **MoreTurns** (exit **2**). Token estimates use local **bytes ÷ 4**; that number is **not** a provider bill.
 
+`evals/sessions/cargo-failure.json` is the checked-in session: a failing `cargo test` capture plus a colored `git diff`. `esuna eval` reports **924 → 670** bytes (**231 → 168** estimated tokens), one recall pointer, **0** fidelity violations, and exit **0**. Provider usage is not recorded for that fixture.
+
+These fixture runs are the ones where the bytes the host sees are smaller than the raw capture. `esuna filters test` passes on the same inputs. Captures that are already tight, and lossy results whose recall pointer would cost more estimated tokens than the shrink, stay off the chart.
+
+```mermaid
+xychart-beta
+    title "Estimated tokens the host sees"
+    x-axis ["cargo test fail", "cargo test ok", "pytest fail", "git status", "git diff color", "rg color"]
+    y-axis "ceil(bytes / 4)" 0 --> 200
+    bar "raw" [192, 148, 122, 90, 39, 19]
+    bar "filtered" [143, 88, 102, 63, 26, 4]
+```
+
+| Fixture | Raw tokens | Filtered tokens |
+|---------|-----------:|----------------:|
+| `tests/fixtures/cargo-test-fail.txt` | 192 | 143 |
+| `tests/fixtures/cargo-test-ok.txt` | 148 | 88 |
+| `tests/fixtures/pytest.txt` | 122 | 102 |
+| `tests/fixtures/git-status.txt` | 90 | 63 |
+| `tests/fixtures/git-diff-color.txt` | 39 | 26 |
+| `tests/fixtures/rg-color.txt` | 19 | 4 |
+
 ## Boundaries
 
 Esuna rewrites matched command segments; it does not auto-approve execution. Claude and Cursor keep their own permission checks. Codex needs protocol-level allowance for the replacement, then runs its own approval on the wrapped command. `rewrite` leaves shell pipelines unchanged. Set `ESUNA_DISABLED=1` to skip wrapping. Hook entries use `ESUNA_BIN` when that path is executable; otherwise `esuna` on `PATH`—if the binary is missing, the hook exits **0** (no-op).
