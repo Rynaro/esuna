@@ -1,0 +1,219 @@
+# Esuna
+
+Cache-safe command output filter for coding agents.
+
+Rust **0.1.0**, **Apache-2.0** (see [License](#license)), unpublished (`publish = false` in `Cargo.toml`).
+
+## What it does
+
+Esuna is a deterministic command filter for agent hosts. A hook rewrites shell commands so each matched segment runs through `esuna <tool>` instead of calling the tool directly. Esuna executes the real argv, then shrinks noisy stdout with tool-specific strategies. When filtering is lossy, it archives the raw output and appends a pointer line agents can follow later. `esuna recall <hash>` restores those archived bytes. Conversation history and transcripts are not rewritten—only the command output the host sees from the wrapped run changes.
+
+## Start here
+
+You need a built `esuna` binary on your `PATH` (Cargo binary target `esuna`; build from a checkout with standard Cargo). Rust **edition 2021** matches the crate; CI uses **stable**. A coding-agent host is optional—you can exercise the CLI without one.
+
+Rewrite a compound command (test-backed):
+
+```bash
+esuna rewrite -- cargo test && git status
+# prints: esuna cargo test && esuna git status
+# exit 3
+```
+
+Run a filtered tool directly:
+
+```bash
+esuna git status
+```
+
+Recall archived output when a pointer appears:
+
+```bash
+esuna recall <hash>
+```
+
+Forms that stay untouched (exit **1** from `rewrite`):
+
+```bash
+esuna rewrite -- cargo test | head
+esuna rewrite -- ESUNA_DISABLED=1 cargo test
+```
+
+Prefix env on the command still rewrites the tool segment:
+
+```bash
+esuna rewrite -- env FOO=1 cargo test
+# prints: env FOO=1 esuna cargo test
+```
+
+## Why the output shrinks this way
+
+Esuna targets **cache-safe** filtering: shrink repetitive success noise while keeping failure bodies and diagnostics agents need for the next turn. Built-in rails include falling back to raw when a filter would yield an empty failure body, **never_worse** (show whichever of raw or filtered costs fewer estimated tokens), and skipping filtered output plus a pointer when that bundle would cost more than raw alone.
+
+`esuna eval <session.json>` runs session fixtures under `evals/sessions/` and can report fidelity violations (exit **1**) or conditions such as **CacheFracture** and **MoreTurns** (exit **2**). Token estimates use local **bytes ÷ 4**; that number is **not** a provider bill.
+
+## Boundaries
+
+Esuna rewrites matched command segments; it does not auto-approve execution. Claude and Cursor keep their own permission checks. Codex needs protocol-level allowance for the replacement, then runs its own approval on the wrapped command. `rewrite` leaves shell pipelines unchanged. Set `ESUNA_DISABLED=1` to skip wrapping. Hook entries use `ESUNA_BIN` when that path is executable; otherwise `esuna` on `PATH`—if the binary is missing, the hook exits **0** (no-op).
+
+## CLI
+
+| Invocation | Role |
+|------------|------|
+| `esuna rewrite -- <command>` | Print rewritten command on stdout |
+| `esuna <tool> [args...]` | Run the real tool and present filtered stdout |
+| `esuna recall <hash>` | Restore archived bytes for a pointer hash |
+| `esuna hook <agent>` | Host hook (`claude`, `cursor`, `codex`, `opencode`); reads JSON from stdin for Claude/Cursor/Codex |
+| `esuna filters test` | Run filter fixture tests |
+| `esuna eval <session.json>` | Evaluate a session fixture |
+| `-h` / `--help`, `-V` / `--version` | Help or `esuna <version>` |
+
+`esuna hook opencode -- <command>` is used when the host passes a command argument (OpenCode plugin).
+
+Eval:
+
+```text
+usage: esuna eval <session.json> [--raw-usage <file> --filtered-usage <file>]
+```
+
+Filters:
+
+```text
+usage: esuna filters test
+```
+
+(subcommand `test` only.)
+
+### Exit codes
+
+| Code | When |
+|------|------|
+| **0** | Help, version; successful hook; `filters test` ok; `eval` ok or not recorded |
+| **1** | `rewrite` untouched; `filters test` failures; `eval` fidelity violations; dispatch error |
+| **2** | Execute missing command; `eval` MoreTurns / CacheFracture |
+| **3** | `rewrite` produced a rewritten command |
+| **127** | Child spawn failure |
+| *(tool)* | Successful execute/passthrough returns the child exit code |
+| **128+signal** | Unix signal exit |
+
+## Hosts
+
+| Agent | Hook script | In-repo wiring |
+|-------|-------------|----------------|
+| Cursor | `hooks/cursor/esuna-rewrite.sh` → `exec "$bin" hook cursor` | `.cursor/hooks.json` `preToolUse`, matcher Shell |
+| Codex | `hooks/codex/esuna-rewrite.sh` → `exec "$bin" hook codex` | `.codex/hooks.json` `PreToolUse`, matcher Bash |
+| Claude | `hooks/claude/esuna-rewrite.sh` → `exec "$bin" hook claude` | Script present; no root Claude hooks config in this repository |
+| OpenCode | `hooks/opencode/esuna.ts`, plugin id `esuna`, default export `EsunaOpenCodePlugin` | Calls `esuna hook opencode -- <command>` before execute on tools named `bash` or `shell`; skips when `ESUNA_DISABLED === "1"` |
+
+Cursor’s hook response uses permission **ask**. Codex returns **allow** with a reason that host approval still applies.
+
+Example stdin hook:
+
+```bash
+esuna hook claude
+```
+
+OpenCode with explicit command:
+
+```bash
+esuna hook opencode -- rg pattern src
+```
+
+## Filters
+
+Built-in rules (from filter metadata):
+
+| id | description | strategy | tool |
+|----|-------------|----------|------|
+| cargo-test | Drop cargo test compile chatter and passing tests. Keep failure bodies. | rust-test | cargo test |
+| go-test | Drop passing Go tests. Keep FAIL blocks and the package result. | go-test | go test |
+| pytest | Drop pytest progress dots and section banners. Keep assertion text and file:line. | pytest | pytest |
+| node-test | Drop passing node:test and vitest lines. Keep failures, counts, and assertion errors. | node-test | node --test |
+| compiler | Drop compile progress. Keep diagnostics and file spans. | compiler | compiler |
+| linter | Strip ANSI from linters. A clean JSON array stays when a summary would be larger. | linter | ruff |
+| git-status | Keep branch, dirty paths, and untracked files. Drop git's hint lines. | git-status | git status |
+| git-log | Keep commit hash, date, and subject. A patch log is only ANSI-stripped. | git-log | git log |
+| git-diff | Strip ANSI from git diff and git show. Hunks stay intact. | git-diff | git diff |
+| pkg | Drop package-install timing. Keep errors and the final summary. | pkg | npm install |
+| grep | Strip ANSI from rg and grep. Matches stay line-faithful. | grep | rg |
+
+**Match shapes** (illustrative): `cargo test` (optional toolchain prefix); `go test`; `pytest` or `python -m pytest`; `vitest` or `node --test`; `cargo build|check|clippy`, `go build`, `tsc`, `mypy`; `ruff`, `eslint`, `golangci-lint`; `git status`; `git log`; `git diff` or `git show`; `npm`/`pnpm`/`yarn` install and `cargo fetch`; `rg` or `grep`.
+
+**Strategies**: `rust-test`, `go-test`, `pytest`, `node-test`, `compiler`, and `pkg` drop noisy lines and keep failures. `linter` strips ANSI and on exit 0 may emit `ok_line` or `{tool}: clean` unless a clean JSON array is smaller. `git-status` shortens a clean tree and drops hint lines. `git-log` keeps hash, date, and subject unless `-p`/`--patch` (then ANSI-strip only). `git-diff` and `grep` are lossless ANSI strip. `lines` is keep/drop regex mode. Unknown strategy returns raw.
+
+**Overrides** load from: `.esuna/filters.toml` (project), sorted `.esuna/filters/*.toml`, `~/.config/esuna/filters.toml` (user), and `ESUNA_FILTERS` for an extra or override TOML path. Schema: `schema_version = 1` with fields `id`, `description`, `match`, `strategy`, `tool`, and optional `ok_line`, `drop`, `keep`, `filter_stderr`, `tests`. `.gitignore` does not ignore `.esuna/` or recall storage.
+
+## Configuration
+
+| Variable / path | Purpose |
+|-----------------|--------|
+| `ESUNA_DISABLED=1` | Skip wrapping (rewrite and hooks) |
+| `ESUNA_RECALL_DIR` | Archive directory for lossy filter output |
+| `ESUNA_FILTERS` | Extra or override filter TOML |
+| `ESUNA_BIN` | Absolute path to `esuna` for hooks when executable |
+
+**Recall directory** (first match): `ESUNA_RECALL_DIR` if set and non-empty; else `$HOME/.local/share/esuna/recall` when `HOME` is set; else `.esuna/recall`.
+
+Pointer line format:
+
+```text
+raw: {path} bytes={n} lines={n} exit={exit_code}
+```
+
+## Architecture
+
+```mermaid
+flowchart TD
+  H[Host PreToolUse hook] --> R["esuna hook agent"]
+  R --> RW[Rewrite matched segments]
+  RW --> X[Host runs the rewritten command]
+  X --> E["esuna tool runs the real argv"]
+  E --> P[strategies present]
+  P -->|lossless or cheaper raw| S[Show that output]
+  P -->|lossy shrink| A["Archive raw bytes and append raw: pointer"]
+  A --> L["Later: esuna recall hash prints the archive"]
+```
+
+## Develop
+
+This checkout also vendors [Eidolons](https://github.com/Rynaro/eidolons) (`eidolons.yaml`, `AGENTS.md`, `.eidolons/`) so agents can work on Esuna. That cortex is development infrastructure, not the product.
+
+CI on `ubuntu-latest` with `dtolnay/rust-toolchain@stable`:
+
+```bash
+cargo fmt --check
+```
+
+```bash
+cargo test
+```
+
+Session fixtures for `esuna eval` live under `evals/sessions/`. Validate filters and a session locally:
+
+```bash
+esuna filters test
+```
+
+```bash
+esuna eval <session.json>
+```
+
+## Status
+
+- Version **0.1.0**, early and unpublished (`publish = false`).
+- No `cargo install` or crates.io story in-tree.
+- `Cargo.toml` declares **Apache-2.0**; a **LICENSE** file is not in the tree yet.
+- No `homepage`, `repository`, or `maintainers` fields in `Cargo.toml`.
+- No `rust-toolchain` file or `rust-version` field in `Cargo.toml`.
+
+## Related projects
+
+- [Eidolons](https://github.com/Rynaro/eidolons) — portable team of named AI specialists
+- [Magicite](https://github.com/Rynaro/magicite) — local-first skill registry/router
+- [Crystalium](https://github.com/Rynaro/crystalium) — persistent memory for MCP agents
+
+## License
+
+Apache License 2.0, as declared in `Cargo.toml`. A copy of the license text is not checked into this repository yet.
+
+<!-- provenance: scout sources — Cargo.toml, src/, filters/, hooks/, .github/workflows/ci.yml -->
