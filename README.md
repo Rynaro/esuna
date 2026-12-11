@@ -82,7 +82,7 @@ xychart-beta
 
 ## Boundaries
 
-Esuna rewrites matched command segments; it does not auto-approve execution. Claude and Cursor keep their own permission checks. Codex needs protocol-level allowance for the replacement, then runs its own approval on the wrapped command. A segment with exactly one `| head`, `| tail`, or `| grep` is rewritten to `esuna --then '<shaper>' <tool>` when that tool already matches a filter. `grep` is wrapped only for lossless filters (`git diff`, `rg`/`grep`, and `lines` filters that drop nothing), because a lossy filter would hide lines `grep` could have matched. `head` and `tail` see the filtered body. The segment stays untouched when there is more than one pipe, the consumer is something else (`wc`, `less`, `sort`, …), the shaper uses a rejected flag (`tail -f`, `grep -q`), or the next operator is `&&` or `||` (a propagated upstream failure would change control flow). The whole command stays untouched when it mentions `PIPESTATUS` or an earlier segment is `set -o pipefail`. `esuna --then` runs the tool, feeds the filtered stdout to the shaper without a shell, and by default exits with the tool's status when that status is non-zero (`ESUNA_PIPE_STATUS=shell` keeps the shaper's status). The recall pointer is written to stderr so the shaper cannot drop it. Set `ESUNA_DISABLED=1` to skip wrapping. Hook entries use `ESUNA_BIN` when that path is executable; otherwise `esuna` on `PATH`—if the binary is missing, the hook exits **0** (no-op).
+Esuna rewrites matched command segments and does not widen host permissions. Claude returns `updatedInput` and omits `permissionDecision`. Cursor returns `permission: "ask"` and never `allow`. Codex returns `permissionDecision: "allow"` only when every wrapped segment is read-only and no host deny or ask rule matches the original command; otherwise it prints nothing. `ESUNA_CODEX_AUTO_ALLOW=0` turns that allow off. A segment with exactly one `| head`, `| tail`, or `| grep` is rewritten to `esuna --then '<shaper>' <tool>` when that tool already matches a filter. `grep` is wrapped only for lossless filters (`git diff`, `rg`/`grep`, and `lines` filters that drop nothing), because a lossy filter would hide lines `grep` could have matched. `head` and `tail` see the filtered body. The segment stays untouched when there is more than one pipe, the consumer is something else (`wc`, `less`, `sort`, …), the shaper uses a rejected flag (`tail -f`, `grep -q`), or the next operator is `&&` or `||` (a propagated upstream failure would change control flow). The whole command stays untouched when it mentions `PIPESTATUS` or an earlier segment is `set -o pipefail`. `esuna --then` runs the tool, feeds the filtered stdout to the shaper without a shell, and by default exits with the tool's status when that status is non-zero (`ESUNA_PIPE_STATUS=shell` keeps the shaper's status). The recall pointer is written to stderr so the shaper cannot drop it. Set `ESUNA_DISABLED=1` to skip wrapping. Hook scripts and the OpenCode plugin use `ESUNA_BIN` when that path is executable; otherwise `esuna` on `PATH`. A missing binary, or any hook error, exits **0** with empty stdout. Details and the host-doc citations are in [docs/HOOKS.md](docs/HOOKS.md).
 
 ## CLI
 
@@ -135,9 +135,9 @@ usage: esuna filters test
 | Cursor | `hooks/cursor/esuna-rewrite.sh` → `exec "$bin" hook cursor` | `.cursor/hooks.json` `preToolUse`, matcher Shell |
 | Codex | `hooks/codex/esuna-rewrite.sh` → `exec "$bin" hook codex` | `.codex/hooks.json` `PreToolUse`, matcher Bash |
 | Claude | `hooks/claude/esuna-rewrite.sh` → `exec "$bin" hook claude` | Script present; no root Claude hooks config in this repository |
-| OpenCode | `hooks/opencode/esuna.ts`, plugin id `esuna`, default export `EsunaOpenCodePlugin` | Calls `esuna hook opencode -- <command>` before execute on tools named `bash` or `shell`; skips when `ESUNA_DISABLED === "1"` |
+| OpenCode | `hooks/opencode/esuna.ts`, plugin id `esuna`, default export `EsunaOpenCodePlugin` | Calls `esuna hook opencode -- <command>` before execute on tools named `bash` or `shell`; uses `ESUNA_BIN` when executable, else `esuna` on `PATH`; skips when `ESUNA_DISABLED === "1"` |
 
-Cursor’s hook response uses permission **ask**. Codex returns **allow** with a reason that host approval still applies.
+Cursor’s hook response uses permission **ask** (never **allow**). Codex returns **allow** only for a read-only rewrite, with the reason `esuna rewrite of a read-only command; host approval still applies`. A denied command produces no hook output. `ESUNA_HOOK_DEBUG=1` prints one JSON decision line on stderr.
 
 Example stdin hook:
 
@@ -192,6 +192,8 @@ Built-in rules (from filter metadata):
 | `ESUNA_RECALL_TTL_DAYS` | Delete archived output older than this many days (default 14) |
 | `ESUNA_RECALL_COMPRESS` | `1` (default) stores gzip, `0` stores plain bytes |
 | `ESUNA_RECALL_REDACT` | `1` (default) redacts secrets before they are archived, `0` stores verbatim |
+| `ESUNA_CODEX_AUTO_ALLOW=0` | Do not emit a Codex `allow` for a read-only rewrite |
+| `ESUNA_HOOK_DEBUG=1` | Print one JSON hook decision line on stderr |
 
 **Recall directory** (first match): `ESUNA_RECALL_DIR` if set and non-empty; else `$HOME/.local/share/esuna/recall` when `HOME` is set; else `.esuna/recall`.
 

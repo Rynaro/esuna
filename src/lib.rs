@@ -9,6 +9,7 @@ mod exec;
 mod filters;
 mod guard;
 mod hook;
+mod hostrules;
 mod pipe;
 mod recall;
 pub mod redact;
@@ -19,7 +20,7 @@ mod trust;
 
 pub use exec::execute;
 pub use filters::{builtin_filters, load_filters, run_filter_tests, Filter};
-pub use hook::hook_response;
+pub use hook::{hook_response, hook_response_with};
 pub use recall::{
     list_entries, pointer, prune, read_archive, recall_dir, resolve, store, store_with, Recall,
     RecallPolicy,
@@ -175,11 +176,12 @@ fn cmd_hook(args: &[String]) -> Result<i32, String> {
     let mut stdin = String::new();
     if command_arg.is_empty() {
         use std::io::Read;
-        std::io::stdin()
-            .read_to_string(&mut stdin)
-            .map_err(|e| e.to_string())?;
+        if std::io::stdin().read_to_string(&mut stdin).is_err() {
+            return Ok(0);
+        }
     }
-    match hook_response(agent, &stdin, &command_arg, &load_filters()) {
+    let host = hostrules::HostContext::from_env();
+    match hook_response_with(agent, &stdin, &command_arg, &load_filters(), &host) {
         Some(body) => {
             println!("{body}");
             Ok(0)
@@ -284,9 +286,10 @@ esuna {version} — filter agent command output
 ESUNA_DISABLED=1 on a command skips wrapping.
 ESUNA_RECALL_DIR sets the archive directory.
 ESUNA_PIPE_STATUS=shell keeps the shaper exit code. The default reports a non-zero tool status.
-A rewritten command is not auto-approved: Claude and Cursor keep their own
-permission check. Codex requires a protocol-level allow for the replacement
-to apply, and then runs its own approval on the wrapped command.",
+A rewritten command is not auto-approved. Claude omits permissionDecision.
+Cursor answers ask, never allow. Codex answers allow only for a read-only
+rewrite when no host deny or ask rule matches. ESUNA_CODEX_AUTO_ALLOW=0
+skips that allow. ESUNA_HOOK_DEBUG=1 prints one decision line on stderr.",
         version = env!("CARGO_PKG_VERSION")
     );
 }

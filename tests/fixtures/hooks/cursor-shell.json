@@ -1,0 +1,12 @@
+{
+  "hook_event_name": "preToolUse",
+  "conversation_id": "fixture-cursor",
+  "tool_name": "Shell",
+  "tool_input": {
+    "command": "git status",
+    "working_directory": "/project",
+    "description": "Show the working tree"
+  },
+  "cwd": "/project",
+  "tool_use_id": "tool-1"
+}

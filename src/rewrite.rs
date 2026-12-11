@@ -431,6 +431,79 @@ fn is_assignment(word: &str) -> bool {
     assignment(word).is_some()
 }
 
+/// Quote-aware `&&` / `||` / `;` pieces of `command`, for host-rule checks.
+pub(crate) struct CommandPiece<'a> {
+    pub text: &'a str,
+    pub pipeline: bool,
+}
+
+pub(crate) fn command_pieces(command: &str) -> Option<Vec<CommandPiece<'_>>> {
+    Some(
+        split(command)?
+            .into_iter()
+            .map(|segment| CommandPiece {
+                text: segment.text,
+                pipeline: segment.pipes > 0,
+            })
+            .collect(),
+    )
+}
+
+/// Argv of `segment` after leading assignments and a simple `env` prefix.
+/// `None` when an `env` flag is not one this rewriter understands.
+pub(crate) fn invocation_argv(segment: &str) -> Option<Vec<String>> {
+    let words = words(segment);
+    let mut idx = 0;
+    while idx < words.len() && is_assignment(&segment[words[idx].0..words[idx].1]) {
+        idx += 1;
+    }
+    if idx < words.len() && &segment[words[idx].0..words[idx].1] == "env" {
+        idx += 1;
+        idx = skip_env_args(segment, &words, idx)?;
+    }
+    Some(
+        words
+            .get(idx..)?
+            .iter()
+            .map(|(start, end)| unquote(&segment[*start..*end]))
+            .collect(),
+    )
+}
+
+fn unquote(word: &str) -> String {
+    let bytes = word.as_bytes();
+    if bytes.len() >= 2 {
+        let quote = bytes[0];
+        if (quote == b'"' || quote == b'\'') && bytes[bytes.len() - 1] == quote {
+            let inner = &word[1..word.len() - 1];
+            if quote == b'"' {
+                return unescape_double(inner);
+            }
+            return inner.to_string();
+        }
+    }
+    word.to_string()
+}
+
+fn unescape_double(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some('r') => out.push('\r'),
+                Some(other) => out.push(other),
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn assignment(word: &str) -> Option<(&str, &str)> {
     let (name, value) = word.split_once('=')?;
     if name.is_empty()

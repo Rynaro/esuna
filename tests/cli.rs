@@ -75,6 +75,7 @@ fn cursor_codex_and_opencode_shapes() {
         r#"{"tool_name":"Shell","tool_input":{"command":"git status"}}"#,
     );
     assert_eq!(cursor["permission"], "ask");
+    assert_ne!(cursor["permission"], "allow");
     assert_eq!(cursor["updated_input"]["command"], "esuna git status");
 
     let codex = hook(
@@ -82,6 +83,10 @@ fn cursor_codex_and_opencode_shapes() {
         r#"{"tool_name":"Bash","tool_input":{"command":"git diff"}}"#,
     );
     assert_eq!(codex["hookSpecificOutput"]["permissionDecision"], "allow");
+    assert_eq!(
+        codex["hookSpecificOutput"]["permissionDecisionReason"],
+        "esuna rewrite of a read-only command; host approval still applies"
+    );
     assert_eq!(
         codex["hookSpecificOutput"]["updatedInput"]["command"],
         "esuna git diff"
@@ -153,8 +158,11 @@ fn recall_prints_the_archived_bytes() {
 }
 
 fn hook(agent: &str, payload: &str) -> serde_json::Value {
+    let home = tempfile::tempdir().unwrap();
     let mut child = esuna()
         .args(["hook", agent])
+        .env("HOME", home.path())
+        .env_remove("ESUNA_CODEX_AUTO_ALLOW")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

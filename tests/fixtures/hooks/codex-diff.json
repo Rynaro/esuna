@@ -1,0 +1,10 @@
+{
+  "hook_event_name": "PreToolUse",
+  "turn_id": "fixture-codex",
+  "tool_name": "Bash",
+  "tool_use_id": "tool-1",
+  "tool_input": {
+    "command": "git diff",
+    "description": "Show unstaged changes"
+  }
+}

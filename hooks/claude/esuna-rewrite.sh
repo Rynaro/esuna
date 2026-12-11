@@ -1,5 +1,5 @@
 #!/bin/sh
-# PreToolUse delegate. The rewrite decision lives in `esuna hook claude`.
+# PreToolUse delegate. Host contract: docs/HOOKS.md. The rewrite decision lives in `esuna hook claude`.
 # A missing binary exits 0 so the host still runs the original command.
 if [ -n "${ESUNA_BIN:-}" ] && [ -x "$ESUNA_BIN" ]; then
   bin=$ESUNA_BIN

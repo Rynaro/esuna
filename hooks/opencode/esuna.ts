@@ -1,10 +1,28 @@
 import { execFile } from "node:child_process"
+import { accessSync, constants } from "node:fs"
+
+export function esunaBin(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.ESUNA_BIN
+  if (typeof configured === "string" && configured.length > 0 && isExecutable(configured)) {
+    return configured
+  }
+  return "esuna"
+}
+
+function isExecutable(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
 
 function rewrite(command: string): Promise<string | null> {
   if (process.env.ESUNA_DISABLED === "1") return Promise.resolve(null)
   return new Promise((resolve) => {
     execFile(
-      "esuna",
+      esunaBin(),
       ["hook", "opencode", "--", command],
       { timeout: 2000 },
       (err, stdout) => {
