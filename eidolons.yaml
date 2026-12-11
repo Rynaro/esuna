@@ -36,10 +36,9 @@ members:
 models:
   hosts:
     cursor:
-      profile: cursor
+      profile: cursor-native
     codex:
       profile: openai
-
 mcps:
   - name: atlas-aci
     version: "^3.1.1"

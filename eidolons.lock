@@ -16,16 +16,16 @@ members:
     target: "./.eidolons/atlas"
     hosts_wired: [cursor, codex]
     model:
-      "effective_model": composer-2.5
+      "effective_model": grok-4.5
       "tier": standard
-      "profile": cursor
+      "profile": cursor-native
       "source": roster-tier
       hosts:
         "cursor":
           "status": managed
-          "effective_model": composer-2.5
+          "effective_model": grok-4.5
           "tier": standard
-          "profile": cursor
+          "profile": cursor-native
           "source": roster-tier
         "codex":
           "status": managed
@@ -47,16 +47,16 @@ members:
     target: "./.eidolons/ramza"
     hosts_wired: [cursor, codex]
     model:
-      "effective_model": claude-fable-5-1
+      "effective_model": grok-4.6
       "tier": deep
-      "profile": cursor
+      "profile": cursor-native
       "source": roster-tier
       hosts:
         "cursor":
           "status": managed
-          "effective_model": claude-fable-5-1
+          "effective_model": grok-4.6
           "tier": deep
-          "profile": cursor
+          "profile": cursor-native
           "source": roster-tier
         "codex":
           "status": managed
@@ -78,16 +78,16 @@ members:
     target: "./.eidolons/vivi"
     hosts_wired: [cursor, codex]
     model:
-      "effective_model": composer-2.5
+      "effective_model": grok-4.5
       "tier": standard
-      "profile": cursor
+      "profile": cursor-native
       "source": roster-tier
       hosts:
         "cursor":
           "status": managed
-          "effective_model": composer-2.5
+          "effective_model": grok-4.5
           "tier": standard
-          "profile": cursor
+          "profile": cursor-native
           "source": roster-tier
         "codex":
           "status": managed
@@ -109,16 +109,16 @@ members:
     target: "./.eidolons/idg"
     hosts_wired: [cursor, codex]
     model:
-      "effective_model": gemini-3.8-flash
+      "effective_model": composer-2.5[]
       "tier": light
-      "profile": cursor
+      "profile": cursor-native
       "source": roster-tier
       hosts:
         "cursor":
           "status": managed
-          "effective_model": gemini-3.8-flash
+          "effective_model": composer-2.5[]
           "tier": light
-          "profile": cursor
+          "profile": cursor-native
           "source": roster-tier
         "codex":
           "status": managed
@@ -140,16 +140,16 @@ members:
     target: "./.eidolons/forge"
     hosts_wired: [cursor, codex]
     model:
-      "effective_model": claude-fable-5-1
+      "effective_model": grok-4.6
       "tier": deep
-      "profile": cursor
+      "profile": cursor-native
       "source": roster-tier
       hosts:
         "cursor":
           "status": managed
-          "effective_model": claude-fable-5-1
+          "effective_model": grok-4.6
           "tier": deep
-          "profile": cursor
+          "profile": cursor-native
           "source": roster-tier
         "codex":
           "status": managed
@@ -171,16 +171,16 @@ members:
     target: "./.eidolons/vigil"
     hosts_wired: [cursor, codex]
     model:
-      "effective_model": claude-fable-5-1
+      "effective_model": grok-4.6
       "tier": deep
-      "profile": cursor
+      "profile": cursor-native
       "source": roster-tier
       hosts:
         "cursor":
           "status": managed
-          "effective_model": claude-fable-5-1
+          "effective_model": grok-4.6
           "tier": deep
-          "profile": cursor
+          "profile": cursor-native
           "source": roster-tier
         "codex":
           "status": managed
@@ -202,16 +202,16 @@ members:
     target: "./.eidolons/kupo"
     hosts_wired: [cursor, codex]
     model:
-      "effective_model": gemini-3.8-flash
+      "effective_model": composer-2.5[]
       "tier": light
-      "profile": cursor
+      "profile": cursor-native
       "source": roster-tier
       hosts:
         "cursor":
           "status": managed
-          "effective_model": gemini-3.8-flash
+          "effective_model": composer-2.5[]
           "tier": light
-          "profile": cursor
+          "profile": cursor-native
           "source": roster-tier
         "codex":
           "status": managed
@@ -233,16 +233,16 @@ members:
     target: "./.eidolons/gilgamesh"
     hosts_wired: [cursor, codex]
     model:
-      "effective_model": composer-2.5
+      "effective_model": grok-4.5
       "tier": standard
-      "profile": cursor
+      "profile": cursor-native
       "source": roster-tier
       hosts:
         "cursor":
           "status": managed
-          "effective_model": composer-2.5
+          "effective_model": grok-4.5
           "tier": standard
-          "profile": cursor
+          "profile": cursor-native
           "source": roster-tier
         "codex":
           "status": managed
