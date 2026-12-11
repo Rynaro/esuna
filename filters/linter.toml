@@ -1,0 +1,19 @@
+schema_version = 1
+id = "linter"
+description = "Strip ANSI from linters. A clean JSON array stays when a summary would be larger."
+match = '^(?:ruff|eslint|golangci-lint)\b'
+strategy = "linter"
+tool = "ruff"
+ok_line = "ruff: clean"
+
+[[tests]]
+name = "strips color and keeps the finding"
+exit = 1
+input = "\u001b[31msrc/lib.rs:1:1: E1 bad\u001b[0m\n"
+expected = "src/lib.rs:1:1: E1 bad\n"
+
+[[tests]]
+name = "does not grow a tiny clean payload"
+exit = 0
+input = "[]\n"
+expected = "[]\n"

@@ -1,0 +1,11 @@
+schema_version = 1
+id = "grep"
+description = "Strip ANSI from rg and grep. Matches stay line-faithful."
+match = '^(?:rg|grep)\b'
+strategy = "grep"
+tool = "rg"
+
+[[tests]]
+name = "strips color and keeps both matches"
+input = "\u001b[32m1\u001b[0m:alpha\n"
+expected = "1:alpha\n"

@@ -1,0 +1,363 @@
+use crate::ansi::strip_ansi;
+use crate::filters::Filter;
+use crate::guard::never_worse;
+use crate::recall::{self, Recall};
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fidelity {
+    Lossless,
+    Lossy,
+}
+
+pub struct Candidate {
+    pub text: String,
+    pub fidelity: Fidelity,
+}
+
+pub struct Ctx<'a> {
+    pub command: &'a str,
+    pub exit_code: i32,
+}
+
+pub struct Shown {
+    pub text: String,
+    pub archived: Option<std::path::PathBuf>,
+}
+
+pub fn apply(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> Candidate {
+    match filter.strategy.as_str() {
+        "rust-test" => drop_lines(raw, rust_noise, filter, ctx),
+        "go-test" => drop_lines(raw, go_noise, filter, ctx),
+        "pytest" => drop_lines(raw, pytest_noise, filter, ctx),
+        "node-test" => drop_lines(raw, node_noise, filter, ctx),
+        "compiler" => drop_lines(raw, compiler_noise, filter, ctx),
+        "linter" => linter(raw, filter, ctx),
+        "git-status" => git_status(raw),
+        "git-log" => git_log(raw, ctx.command),
+        "git-diff" | "grep" => Candidate {
+            text: strip_ansi(raw),
+            fidelity: Fidelity::Lossless,
+        },
+        "pkg" => drop_lines(raw, pkg_noise, filter, ctx),
+        "lines" => lines_mode(raw, filter, ctx),
+        _ => Candidate {
+            text: raw.to_string(),
+            fidelity: Fidelity::Lossless,
+        },
+    }
+}
+
+pub fn render_body(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> String {
+    shown_body(filter, raw, ctx).0
+}
+
+fn shown_body(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> (String, Fidelity) {
+    let candidate = apply(filter, raw, ctx);
+    if ctx.exit_code != 0 && candidate.text.trim().is_empty() && !raw.trim().is_empty() {
+        return (raw.to_string(), Fidelity::Lossless);
+    }
+    (
+        never_worse(raw, &candidate.text).to_string(),
+        candidate.fidelity,
+    )
+}
+
+pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Path>) -> Shown {
+    let (body, fidelity) = shown_body(filter, raw, ctx);
+    if fidelity == Fidelity::Lossless || body == raw {
+        return Shown {
+            text: body,
+            archived: None,
+        };
+    }
+    let Some(dir) = recall_dir else {
+        return Shown {
+            text: raw.to_string(),
+            archived: None,
+        };
+    };
+    let Ok(stored) = recall::store(dir, raw) else {
+        return Shown {
+            text: raw.to_string(),
+            archived: None,
+        };
+    };
+    let shown = with_pointer(&body, &stored, ctx.exit_code);
+    if crate::tokens::estimate_tokens(&shown) > crate::tokens::estimate_tokens(raw) {
+        return Shown {
+            text: raw.to_string(),
+            archived: None,
+        };
+    }
+    Shown {
+        text: shown,
+        archived: Some(stored.path),
+    }
+}
+
+fn with_pointer(body: &str, stored: &Recall, exit_code: i32) -> String {
+    let mut out = body.to_string();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(&recall::pointer(stored, exit_code));
+    out.push('\n');
+    out
+}
+
+fn drop_lines(raw: &str, noise: fn(&str) -> bool, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
+    let kept: Vec<&str> = raw.lines().filter(|line| !noise(line)).collect();
+    finish(raw, kept, filter, ctx)
+}
+
+fn finish(raw: &str, kept: Vec<&str>, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
+    let collapsed = collapse(kept);
+    if collapsed.is_empty() {
+        if ctx.exit_code == 0 {
+            let line = filter
+                .ok_line
+                .clone()
+                .unwrap_or_else(|| format!("{}: ok", filter.tool));
+            return Candidate {
+                text: format!("{line}\n"),
+                fidelity: Fidelity::Lossy,
+            };
+        }
+        return Candidate {
+            text: String::new(),
+            fidelity: Fidelity::Lossy,
+        };
+    }
+    let text = format!("{}\n", collapsed.join("\n"));
+    let fidelity = if text == raw {
+        Fidelity::Lossless
+    } else {
+        Fidelity::Lossy
+    };
+    Candidate { text, fidelity }
+}
+
+fn collapse(lines: Vec<&str>) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for line in lines {
+        if line.trim().is_empty() && out.last().is_some_and(|prev| prev.trim().is_empty()) {
+            continue;
+        }
+        out.push(line);
+    }
+    while out.first().is_some_and(|line| line.trim().is_empty()) {
+        out.remove(0);
+    }
+    while out.last().is_some_and(|line| line.trim().is_empty()) {
+        out.pop();
+    }
+    out
+}
+
+fn rust_noise(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.starts_with("Compiling ")
+        || trimmed.starts_with("Finished ")
+        || trimmed.starts_with("Downloading ")
+        || trimmed.starts_with("Downloaded ")
+        || trimmed.starts_with("Running ")
+        || trimmed.starts_with("Doc-tests ")
+        || trimmed.starts_with("Checking ")
+        || line.starts_with("running ")
+        || (line.starts_with("test ") && line.ends_with("... ok"))
+        || line.starts_with("For more information about this error")
+}
+
+fn go_noise(line: &str) -> bool {
+    line.starts_with("=== RUN") || line.starts_with("--- PASS:")
+}
+
+fn pytest_noise(line: &str) -> bool {
+    let progress = regex_progress(line);
+    progress || (line.starts_with("===") && line.ends_with("==="))
+}
+
+fn regex_progress(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    if bytes.is_empty()
+        || !matches!(
+            bytes[0],
+            b'.' | b'F' | b'E' | b's' | b'x' | b'X' | b'p' | b'P'
+        )
+    {
+        return false;
+    }
+    let mut i = 0;
+    while i < bytes.len()
+        && matches!(
+            bytes[i],
+            b'.' | b'F' | b'E' | b's' | b'x' | b'X' | b'p' | b'P'
+        )
+    {
+        i += 1;
+    }
+    let rest = line[i..].trim();
+    rest.is_empty() || (rest.starts_with('[') && rest.ends_with("%]"))
+}
+
+fn node_noise(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.starts_with('✔')
+        || trimmed.starts_with('✓')
+        || trimmed.starts_with("ℹ suites")
+        || trimmed.starts_with("ℹ cancelled")
+        || trimmed.starts_with("ℹ skipped")
+        || trimmed.starts_with("ℹ todo")
+        || trimmed.starts_with("ℹ duration_ms")
+}
+
+fn compiler_noise(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.starts_with("Compiling ")
+        || trimmed.starts_with("Finished ")
+        || trimmed.starts_with("Downloading ")
+        || trimmed.starts_with("Downloaded ")
+        || trimmed.starts_with("Checking ")
+        || line.starts_with("For more information about this error")
+}
+
+fn pkg_noise(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.starts_with("npm timing")
+        || trimmed.starts_with("npm http")
+        || trimmed.starts_with("npm notice")
+        || trimmed.contains("idealTree")
+        || trimmed.contains("reify:")
+}
+
+fn linter(raw: &str, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
+    let stripped = strip_ansi(raw);
+    let trim = stripped.trim();
+    if ctx.exit_code == 0 && (trim.is_empty() || trim == "[]") {
+        let line = filter
+            .ok_line
+            .clone()
+            .unwrap_or_else(|| format!("{}: clean", filter.tool));
+        return Candidate {
+            text: format!("{line}\n"),
+            fidelity: Fidelity::Lossy,
+        };
+    }
+    Candidate {
+        text: stripped,
+        fidelity: if strip_ansi(raw) == raw {
+            Fidelity::Lossless
+        } else {
+            Fidelity::Lossy
+        },
+    }
+}
+
+fn git_status(raw: &str) -> Candidate {
+    if raw
+        .lines()
+        .any(|line| line.trim() == "nothing to commit, working tree clean")
+    {
+        let branch = raw.lines().find_map(|line| line.strip_prefix("On branch "));
+        let text = match branch {
+            Some(name) => format!("git status: clean ({})\n", name.trim()),
+            None => "git status: clean\n".to_string(),
+        };
+        return Candidate {
+            text,
+            fidelity: Fidelity::Lossy,
+        };
+    }
+    let kept: Vec<&str> = raw
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim();
+            !trimmed.starts_with("(use ")
+                && !trimmed.starts_with("no changes added to commit")
+                && !trimmed.starts_with("nothing added to commit")
+        })
+        .collect();
+    let collapsed = collapse(kept);
+    let text = if collapsed.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", collapsed.join("\n"))
+    };
+    Candidate {
+        text,
+        fidelity: Fidelity::Lossy,
+    }
+}
+
+fn git_log(raw: &str, command: &str) -> Candidate {
+    if command
+        .split_whitespace()
+        .any(|arg| arg == "-p" || arg == "--patch")
+    {
+        return Candidate {
+            text: strip_ansi(raw),
+            fidelity: Fidelity::Lossless,
+        };
+    }
+    let mut out: Vec<&str> = Vec::new();
+    let mut state = LogState::Outside;
+    for line in raw.lines() {
+        if line.starts_with("commit ") {
+            out.push(line);
+            state = LogState::Header;
+            continue;
+        }
+        match state {
+            LogState::Header if line.starts_with("Date:") => {
+                out.push(line);
+                state = LogState::AfterDate;
+            }
+            LogState::Header => {}
+            LogState::AfterDate if line.trim().is_empty() => {
+                out.push(line);
+                state = LogState::Subject;
+            }
+            LogState::Subject
+                if !line.trim().is_empty() && (line.starts_with(' ') || line.starts_with('\t')) =>
+            {
+                out.push(line);
+                state = LogState::Body;
+            }
+            LogState::Subject | LogState::Body | LogState::AfterDate | LogState::Outside => {}
+        }
+    }
+    let collapsed = collapse(out);
+    let text = if collapsed.is_empty() {
+        raw.to_string()
+    } else {
+        format!("{}\n", collapsed.join("\n"))
+    };
+    let fidelity = if text == raw {
+        Fidelity::Lossless
+    } else {
+        Fidelity::Lossy
+    };
+    Candidate { text, fidelity }
+}
+
+enum LogState {
+    Outside,
+    Header,
+    AfterDate,
+    Subject,
+    Body,
+}
+
+fn lines_mode(raw: &str, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
+    let kept: Vec<&str> = raw
+        .lines()
+        .filter(|line| {
+            if !filter.keep.is_empty() {
+                return filter.keep.iter().any(|re| re.is_match(line));
+            }
+            !filter.drop.iter().any(|re| re.is_match(line))
+        })
+        .collect();
+    finish(raw, kept, filter, ctx)
+}

@@ -1,0 +1,26 @@
+   Compiling esuna_fix v0.1.0 (/private/tmp/esuna-fix-cargo)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.74s
+     Running unittests src/lib.rs (/var/folders/gz/f7rj_2px5mv0pvv4sr5j13k00000gn/T/cursor-sandbox-cache/9540255079d4e20696b7fadde33eb1b8/cargo-target/debug/deps/esuna_fix-08c368963c5483c1)
+
+running 2 tests
+test fails ... FAILED
+test passes ... ok
+
+failures:
+
+---- fails stdout ----
+
+thread 'fails' (28719181) panicked at src/lib.rs:4:14:
+assertion `left == right` failed
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    fails
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+EXIT:101

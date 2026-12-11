@@ -1,0 +1,12 @@
+schema_version = 1
+id = "go-test"
+description = "Drop passing Go tests. Keep FAIL blocks and the package result."
+match = '^go\s+test\b'
+strategy = "go-test"
+tool = "go test"
+
+[[tests]]
+name = "keeps the failure line"
+exit = 1
+input = "=== RUN   TestOk\n--- PASS: TestOk (0.00s)\n--- FAIL: TestBad (0.00s)\n    x_test.go:4: want 2 got 1\n"
+expected = "--- FAIL: TestBad (0.00s)\n    x_test.go:4: want 2 got 1\n"

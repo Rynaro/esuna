@@ -1,0 +1,21 @@
+[package]
+name = "esuna"
+version = "0.1.0"
+edition = "2021"
+description = "Cache-safe command output filter for coding agents"
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "esuna"
+path = "src/main.rs"
+
+[dependencies]
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"

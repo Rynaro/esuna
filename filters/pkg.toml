@@ -1,0 +1,12 @@
+schema_version = 1
+id = "pkg"
+description = "Drop package-install timing. Keep errors and the final summary."
+match = '^(?:npm\s+(?:install|ci|i)|pnpm\s+(?:install|i)|yarn\s+install|cargo\s+fetch)\b'
+strategy = "pkg"
+tool = "npm install"
+
+[[tests]]
+name = "keeps the error"
+exit = 1
+input = "npm timing idealTree\nnpm error code E404\nadded 1 package\n"
+expected = "npm error code E404\nadded 1 package\n"

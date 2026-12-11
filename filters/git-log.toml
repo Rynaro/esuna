@@ -1,0 +1,12 @@
+schema_version = 1
+id = "git-log"
+description = "Keep commit hash, date, and subject. A patch log is only ANSI-stripped."
+match = '^git\s+log\b'
+strategy = "git-log"
+tool = "git log"
+
+[[tests]]
+name = "drops author and body"
+command = "git log"
+input = "commit abc\nAuthor: a <a@a>\nDate:   Mon\n\n    subject\n\n    body line\n"
+expected = "commit abc\nDate:   Mon\n\n    subject\n"

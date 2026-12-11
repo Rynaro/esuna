@@ -1,0 +1,11 @@
+schema_version = 1
+id = "git-status"
+description = "Keep branch, dirty paths, and untracked files. Drop git's hint lines."
+match = '^git\s+status\b'
+strategy = "git-status"
+tool = "git status"
+
+[[tests]]
+name = "keeps modified and drops the hint"
+input = "On branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n\tmodified:   a.txt\n"
+expected = "On branch main\nChanges not staged for commit:\n\tmodified:   a.txt\n"

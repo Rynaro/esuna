@@ -1,0 +1,13 @@
+schema_version = 1
+id = "cargo-test"
+description = "Drop cargo test compile chatter and passing tests. Keep failure bodies."
+match = '^cargo(?:\s+\+[\w.-]+)?\s+test\b'
+strategy = "rust-test"
+tool = "cargo test"
+ok_line = "cargo test: ok"
+
+[[tests]]
+name = "keeps the panic and file location"
+exit = 101
+input = "test passes ... ok\ntest fails ... FAILED\nthread 'fails' panicked at src/lib.rs:4:14:\nassertion `left == right` failed\n"
+expected = "test fails ... FAILED\nthread 'fails' panicked at src/lib.rs:4:14:\nassertion `left == right` failed\n"
