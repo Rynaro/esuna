@@ -7,6 +7,7 @@ mod exec;
 mod filters;
 mod guard;
 mod hook;
+mod pipe;
 mod recall;
 mod rewrite;
 mod strategies;
@@ -17,7 +18,7 @@ pub use filters::{builtin_filters, load_filters, run_filter_tests, Filter};
 pub use hook::hook_response;
 pub use recall::{recall_dir, store, Recall};
 pub use rewrite::rewrite;
-pub use strategies::{apply, present, render_body, Candidate, Ctx, Fidelity};
+pub use strategies::{apply, present, render_body, Candidate, Ctx, Fidelity, PipeKind};
 pub use tokens::estimate_tokens;
 
 pub fn entry() -> i32 {
@@ -46,11 +47,30 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
         "hook" => cmd_hook(&args[1..]),
         "filters" => cmd_filters(&args[1..]),
         "eval" => cmd_eval(&args[1..]),
+        "--then" => Ok(cmd_then(&args[1..])),
         other if other.starts_with('-') => Err(format!("unknown flag {other}")),
         _ => Ok(execute(
             &args.iter().map(String::as_str).collect::<Vec<_>>(),
         )),
     }
+}
+
+fn cmd_then(args: &[String]) -> i32 {
+    let Some(shaper) = args.first() else {
+        eprintln!("esuna: unsupported --then shaper");
+        return 2;
+    };
+    let rest = if args.get(1).is_some_and(|arg| arg == "--") {
+        &args[2..]
+    } else {
+        &args[1..]
+    };
+    if rest.is_empty() {
+        eprintln!("esuna: missing command");
+        return 2;
+    }
+    let argv: Vec<&str> = rest.iter().map(String::as_str).collect();
+    exec::execute_piped(shaper, &argv)
 }
 
 fn cmd_rewrite(args: &[String]) -> i32 {
@@ -182,6 +202,8 @@ esuna {version} — filter agent command output
   esuna rewrite -- <command>     print a wrapped command, exit 3
                                  exit 1 when the command is left untouched
   esuna <tool> [args...]         run the tool and filter its output
+  esuna --then '<shaper>' [--] <tool> [args...]
+                                 run the tool, then head, tail, or grep
   esuna recall <hash>            print archived raw bytes
   esuna hook <agent>             PreToolUse adapter (claude, cursor, codex, opencode)
   esuna filters test             run inline filter fixtures
@@ -189,6 +211,7 @@ esuna {version} — filter agent command output
 
 ESUNA_DISABLED=1 on a command skips wrapping.
 ESUNA_RECALL_DIR sets the archive directory.
+ESUNA_PIPE_STATUS=shell keeps the shaper exit code. The default reports a non-zero tool status.
 A rewritten command is not auto-approved: Claude and Cursor keep their own
 permission check. Codex requires a protocol-level allow for the replacement
 to apply, and then runs its own approval on the wrapped command.",

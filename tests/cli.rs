@@ -17,9 +17,12 @@ fn rewrite_wraps_a_chain_and_defers_a_pipe() {
         "esuna cargo test && esuna git status"
     );
 
-    let deferred = output(&["rewrite", "--", "cargo test | head"]);
-    assert_eq!(deferred.status.code(), Some(1));
-    assert!(deferred.stdout.is_empty());
+    let piped = output(&["rewrite", "--", "cargo test | head"]);
+    assert_eq!(piped.status.code(), Some(3));
+    assert_eq!(
+        String::from_utf8_lossy(&piped.stdout).trim(),
+        "esuna --then 'head' cargo test"
+    );
 
     let disabled = output(&["rewrite", "--", "ESUNA_DISABLED=1 cargo test"]);
     assert_eq!(disabled.status.code(), Some(1));

@@ -6,7 +6,7 @@ Rust **0.1.0**, **Apache-2.0** (see [License](#license)), unpublished (`publish 
 
 ## What it does
 
-Esuna is a deterministic command filter for agent hosts. A hook rewrites shell commands so each matched segment runs through `esuna <tool>` instead of calling the tool directly. Esuna executes the real argv, then shrinks noisy stdout with tool-specific strategies. When filtering is lossy, it archives the raw output and appends a pointer line agents can follow later. `esuna recall <hash>` restores those archived bytes. Conversation history and transcripts are not rewritten—only the command output the host sees from the wrapped run changes.
+Esuna is a deterministic command filter for agent hosts. A hook rewrites shell commands so each matched segment runs through `esuna <tool>`, or through `esuna --then '<shaper>' <tool>` when the segment is a single `head`, `tail`, or `grep` pipe. Esuna executes the real argv, then shrinks noisy stdout with tool-specific strategies. When filtering is lossy, it archives the raw output and appends a pointer line agents can follow later. `esuna recall <hash>` restores those archived bytes. Conversation history and transcripts are not rewritten—only the command output the host sees from the wrapped run changes.
 
 ## Start here
 
@@ -17,6 +17,10 @@ Rewrite a compound command (test-backed):
 ```bash
 esuna rewrite -- cargo test && git status
 # prints: esuna cargo test && esuna git status
+# exit 3
+
+esuna rewrite -- cargo test | tail -20
+# prints: esuna --then 'tail -20' cargo test
 # exit 3
 ```
 
@@ -35,8 +39,10 @@ esuna recall <hash>
 Forms that stay untouched (exit **1** from `rewrite`):
 
 ```bash
-esuna rewrite -- cargo test | head
 esuna rewrite -- ESUNA_DISABLED=1 cargo test
+esuna rewrite -- cargo test | grep ok
+esuna rewrite -- cargo test | wc -l
+esuna rewrite -- cargo test | tail && deploy
 ```
 
 Prefix env on the command still rewrites the tool segment:
@@ -76,7 +82,7 @@ xychart-beta
 
 ## Boundaries
 
-Esuna rewrites matched command segments; it does not auto-approve execution. Claude and Cursor keep their own permission checks. Codex needs protocol-level allowance for the replacement, then runs its own approval on the wrapped command. `rewrite` leaves shell pipelines unchanged. Set `ESUNA_DISABLED=1` to skip wrapping. Hook entries use `ESUNA_BIN` when that path is executable; otherwise `esuna` on `PATH`—if the binary is missing, the hook exits **0** (no-op).
+Esuna rewrites matched command segments; it does not auto-approve execution. Claude and Cursor keep their own permission checks. Codex needs protocol-level allowance for the replacement, then runs its own approval on the wrapped command. A segment with exactly one `| head`, `| tail`, or `| grep` is rewritten to `esuna --then '<shaper>' <tool>` when that tool already matches a filter. `grep` is wrapped only for lossless filters (`git diff`, `rg`/`grep`, and `lines` filters that drop nothing), because a lossy filter would hide lines `grep` could have matched. `head` and `tail` see the filtered body. The segment stays untouched when there is more than one pipe, the consumer is something else (`wc`, `less`, `sort`, …), the shaper uses a rejected flag (`tail -f`, `grep -q`), or the next operator is `&&` or `||` (a propagated upstream failure would change control flow). The whole command stays untouched when it mentions `PIPESTATUS` or an earlier segment is `set -o pipefail`. `esuna --then` runs the tool, feeds the filtered stdout to the shaper without a shell, and by default exits with the tool's status when that status is non-zero (`ESUNA_PIPE_STATUS=shell` keeps the shaper's status). The recall pointer is written to stderr so the shaper cannot drop it. Set `ESUNA_DISABLED=1` to skip wrapping. Hook entries use `ESUNA_BIN` when that path is executable; otherwise `esuna` on `PATH`—if the binary is missing, the hook exits **0** (no-op).
 
 ## CLI
 
@@ -84,6 +90,7 @@ Esuna rewrites matched command segments; it does not auto-approve execution. Cla
 |------------|------|
 | `esuna rewrite -- <command>` | Print rewritten command on stdout |
 | `esuna <tool> [args...]` | Run the real tool and present filtered stdout |
+| `esuna --then '<shaper>' [--] <tool> [args...]` | Filter the tool, then run `head`, `tail`, or `grep` on that stdout |
 | `esuna recall <hash>` | Restore archived bytes for a pointer hash |
 | `esuna hook <agent>` | Host hook (`claude`, `cursor`, `codex`, `opencode`); reads JSON from stdin for Claude/Cursor/Codex |
 | `esuna filters test` | Run filter fixture tests |
@@ -112,7 +119,7 @@ usage: esuna filters test
 |------|------|
 | **0** | Help, version; successful hook; `filters test` ok; `eval` ok or not recorded |
 | **1** | `rewrite` untouched; `filters test` failures; `eval` fidelity violations; dispatch error |
-| **2** | Execute missing command; `eval` MoreTurns / CacheFracture |
+| **2** | Execute missing command; unsupported `--then` shaper; `eval` MoreTurns / CacheFracture |
 | **3** | `rewrite` produced a rewritten command |
 | **127** | Child spawn failure |
 | *(tool)* | Successful execute/passthrough returns the child exit code |
@@ -173,6 +180,7 @@ Built-in rules (from filter metadata):
 | `ESUNA_RECALL_DIR` | Archive directory for lossy filter output |
 | `ESUNA_FILTERS` | Extra or override filter TOML |
 | `ESUNA_BIN` | Absolute path to `esuna` for hooks when executable |
+| `ESUNA_PIPE_STATUS` | `propagate` (default) exits with the tool status when it is non-zero, otherwise the shaper status. `shell` exits with the shaper status only. `propagate` is deliberately not POSIX, so an upstream failure is not hidden by `tail` or `head` |
 
 **Recall directory** (first match): `ESUNA_RECALL_DIR` if set and non-empty; else `$HOME/.local/share/esuna/recall` when `HOME` is set; else `.esuna/recall`.
 

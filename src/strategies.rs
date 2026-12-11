@@ -1,8 +1,10 @@
 use crate::ansi::strip_ansi;
 use crate::filters::Filter;
 use crate::guard::never_worse;
-use crate::recall::{self, Recall};
+use crate::recall;
 use std::path::Path;
+
+pub use crate::pipe::PipeKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fidelity {
@@ -18,17 +20,33 @@ pub struct Candidate {
 pub struct Ctx<'a> {
     pub command: &'a str,
     pub exit_code: i32,
+    pub pipe: Option<PipeKind>,
 }
 
 impl<'a> Ctx<'a> {
     pub fn new(command: &'a str, exit_code: i32) -> Self {
-        Self { command, exit_code }
+        Self {
+            command,
+            exit_code,
+            pipe: None,
+        }
+    }
+
+    pub fn with_pipe(command: &'a str, exit_code: i32, pipe: PipeKind) -> Self {
+        Self {
+            command,
+            exit_code,
+            pipe: Some(pipe),
+        }
     }
 }
 
 pub struct Shown {
     pub text: String,
     pub archived: Option<std::path::PathBuf>,
+    /// Set when `ctx.pipe` is present. The body stays free of this line so a
+    /// downstream head/tail/grep cannot drop the archive pointer.
+    pub pointer: Option<String>,
 }
 
 pub fn apply(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> Candidate {
@@ -75,39 +93,52 @@ pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Pa
         return Shown {
             text: body,
             archived: None,
+            pointer: None,
         };
     }
     let Some(dir) = recall_dir else {
         return Shown {
             text: raw.to_string(),
             archived: None,
+            pointer: None,
         };
     };
     let Ok(stored) = recall::store(dir, raw) else {
         return Shown {
             text: raw.to_string(),
             archived: None,
+            pointer: None,
         };
     };
-    let shown = with_pointer(&body, &stored, ctx.exit_code);
+    let pointer = recall::pointer(&stored, ctx.exit_code);
+    let shown = with_pointer(&body, &pointer);
     if crate::tokens::estimate_tokens(&shown) > crate::tokens::estimate_tokens(raw) {
         return Shown {
             text: raw.to_string(),
             archived: None,
+            pointer: None,
+        };
+    }
+    if ctx.pipe.is_some() {
+        return Shown {
+            text: body,
+            archived: Some(stored.path),
+            pointer: Some(pointer),
         };
     }
     Shown {
         text: shown,
         archived: Some(stored.path),
+        pointer: None,
     }
 }
 
-fn with_pointer(body: &str, stored: &Recall, exit_code: i32) -> String {
+fn with_pointer(body: &str, pointer: &str) -> String {
     let mut out = body.to_string();
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
-    out.push_str(&recall::pointer(stored, exit_code));
+    out.push_str(pointer);
     out.push('\n');
     out
 }

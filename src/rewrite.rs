@@ -1,18 +1,26 @@
 use crate::filters::Filter;
+use crate::pipe::parse_shaper;
 
 struct Segment<'a> {
     text: &'a str,
     op_after: &'a str,
-    pipeline: bool,
+    pipes: u8,
 }
 
 /// `Some` when at least one segment was wrapped. `None` leaves the command untouched.
 pub fn rewrite(command: &str, filters: &[Filter]) -> Option<String> {
+    if command.contains("PIPESTATUS") || command.contains("pipestatus") {
+        return None;
+    }
     let segments = split(command)?;
+    if pipefail_before_a_pipe(&segments) {
+        return None;
+    }
     let mut changed = false;
     let mut out = String::new();
     for segment in segments {
-        if let Some(wrapped) = wrap_segment(segment.text, segment.pipeline, filters) {
+        if let Some(wrapped) = wrap_segment(segment.text, segment.pipes, segment.op_after, filters)
+        {
             changed = true;
             out.push_str(&wrapped);
         } else {
@@ -23,13 +31,46 @@ pub fn rewrite(command: &str, filters: &[Filter]) -> Option<String> {
     changed.then_some(out)
 }
 
+fn pipefail_before_a_pipe(segments: &[Segment<'_>]) -> bool {
+    let mut armed = false;
+    for segment in segments {
+        if segment.pipes > 0 && armed {
+            return true;
+        }
+        if is_pipefail(segment.text) {
+            armed = true;
+        }
+    }
+    false
+}
+
+fn is_pipefail(text: &str) -> bool {
+    let words = words(text);
+    if words.len() != 3 {
+        return false;
+    }
+    let bare = |idx: usize| bare_word(&text[words[idx].0..words[idx].1]);
+    bare(0) == "set" && bare(1) == "-o" && bare(2) == "pipefail"
+}
+
+fn bare_word(word: &str) -> &str {
+    let bytes = word.as_bytes();
+    if word.len() >= 2
+        && ((bytes[0] == b'\'' && bytes[word.len() - 1] == b'\'')
+            || (bytes[0] == b'"' && bytes[word.len() - 1] == b'"'))
+    {
+        return &word[1..word.len() - 1];
+    }
+    word
+}
+
 fn split(command: &str) -> Option<Vec<Segment<'_>>> {
     let bytes = command.as_bytes();
     let mut segments = Vec::new();
     let mut start = 0;
     let mut i = 0;
     let mut quote: Option<u8> = None;
-    let mut pipeline = false;
+    let mut pipes = 0u8;
     while i < bytes.len() {
         let c = bytes[i];
         if quote == Some(b'\'') {
@@ -66,25 +107,25 @@ fn split(command: &str) -> Option<Vec<Segment<'_>>> {
             b'$' | b'<' | b'>' if refused_op(bytes, i) => return None,
             b'>' | b'<' if is_fd_dup(bytes, i) => i += fd_dup_len(bytes, i),
             b'|' if bytes.get(i + 1) == Some(&b'|') => {
-                push(&mut segments, command, start, i, "", pipeline);
+                push(&mut segments, command, start, i, "", pipes);
                 start = i + 2;
-                pipeline = false;
+                pipes = 0;
                 i += 2;
             }
             b'|' => {
-                pipeline = true;
+                pipes = pipes.saturating_add(1);
                 i += 1;
             }
             b'&' if bytes.get(i + 1) == Some(&b'&') => {
-                push(&mut segments, command, start, i, "", pipeline);
+                push(&mut segments, command, start, i, "", pipes);
                 start = i + 2;
-                pipeline = false;
+                pipes = 0;
                 i += 2;
             }
             b';' => {
-                push(&mut segments, command, start, i, "", pipeline);
+                push(&mut segments, command, start, i, "", pipes);
                 start = i + 1;
-                pipeline = false;
+                pipes = 0;
                 i += 1;
             }
             _ => i += 1,
@@ -93,7 +134,7 @@ fn split(command: &str) -> Option<Vec<Segment<'_>>> {
     if quote.is_some() {
         return None;
     }
-    push(&mut segments, command, start, command.len(), "", pipeline);
+    push(&mut segments, command, start, command.len(), "", pipes);
     // Re-attach the exact operator text, which the loop stored as empty and
     // left in the following segment's leading characters. Operators stay in
     // place because segment slices cover the gaps: `start` begins immediately
@@ -120,7 +161,7 @@ fn stitch<'a>(command: &'a str, parts: &[Segment<'a>]) -> Vec<Segment<'a>> {
         out.push(Segment {
             text: part.text,
             op_after: "",
-            pipeline: part.pipeline,
+            pipes: part.pipes,
         });
         cursor = end;
     }
@@ -136,12 +177,12 @@ fn push<'a>(
     start: usize,
     end: usize,
     op_after: &'a str,
-    pipeline: bool,
+    pipes: u8,
 ) {
     segments.push(Segment {
         text: &command[start..end],
         op_after,
-        pipeline,
+        pipes,
     });
 }
 
@@ -181,10 +222,57 @@ fn fd_dup_len(bytes: &[u8], i: usize) -> usize {
     n
 }
 
-fn wrap_segment(segment: &str, pipeline: bool, filters: &[Filter]) -> Option<String> {
-    if pipeline || segment.trim().is_empty() {
+fn wrap_segment(segment: &str, pipes: u8, op_after: &str, filters: &[Filter]) -> Option<String> {
+    if segment.trim().is_empty() || pipes > 1 {
         return None;
     }
+    if pipes == 1 {
+        let op = op_after.trim_start();
+        if op.starts_with("&&") || op.starts_with("||") {
+            return None;
+        }
+        return wrap_pipeline(segment, filters);
+    }
+    wrap_plain(segment, filters)
+}
+
+fn wrap_plain(segment: &str, filters: &[Filter]) -> Option<String> {
+    let at = command_at(segment)?;
+    let command = &segment[at..];
+    if !filters
+        .iter()
+        .any(|filter| filter.pattern.is_match(command.trim()))
+    {
+        return None;
+    }
+    Some(format!("{}esuna {}", &segment[..at], command))
+}
+
+fn wrap_pipeline(segment: &str, filters: &[Filter]) -> Option<String> {
+    let pipe_at = unquoted_pipe(segment)?;
+    let stage = segment[..pipe_at].trim_end();
+    let shaper = segment[pipe_at + 1..].trim();
+    if shaper.is_empty() {
+        return None;
+    }
+    let parsed = parse_shaper(shaper)?;
+    let at = command_at(stage)?;
+    let command = &stage[at..];
+    let filter = filters
+        .iter()
+        .find(|filter| filter.pattern.is_match(command.trim()))?;
+    if parsed.is_grep() && !filter.pipe_lossless_only() {
+        return None;
+    }
+    Some(format!(
+        "{}esuna --then {} {}",
+        &stage[..at],
+        posix_single_quote(shaper),
+        command
+    ))
+}
+
+fn command_at(segment: &str) -> Option<usize> {
     let words = words(segment);
     if words.is_empty() {
         return None;
@@ -207,19 +295,71 @@ fn wrap_segment(segment: &str, pipeline: bool, filters: &[Filter]) -> Option<Str
     if idx >= words.len() {
         return None;
     }
-    let command = &segment[words[idx].0..];
     let token = &segment[words[idx].0..words[idx].1];
     if token == "esuna" {
         return None;
     }
-    if !filters
-        .iter()
-        .any(|filter| filter.pattern.is_match(command.trim()))
-    {
-        return None;
+    Some(words[idx].0)
+}
+
+/// Index of the only unquoted `|`. `||` is not a pipe and must not appear here.
+fn unquoted_pipe(segment: &str) -> Option<usize> {
+    let bytes = segment.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut found = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if quote == Some(b'\'') {
+            if c == b'\'' {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if quote == Some(b'"') {
+            if c == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+                continue;
+            }
+            if c == b'"' {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match c {
+            b'\'' | b'"' => {
+                quote = Some(c);
+                i += 1;
+            }
+            b'\\' if bytes.get(i + 1) == Some(&b'\n') => i += 2,
+            b'|' if bytes.get(i + 1) == Some(&b'|') => return None,
+            b'|' => {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(i);
+                i += 1;
+            }
+            _ => i += 1,
+        }
     }
-    let at = words[idx].0;
-    Some(format!("{}esuna {}", &segment[..at], &segment[at..]))
+    found
+}
+
+fn posix_single_quote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('\'');
+    for ch in text.chars() {
+        if ch == '\'' {
+            out.push_str("'\\''");
+        } else {
+            out.push(ch);
+        }
+    }
+    out.push('\'');
+    out
 }
 
 fn skip_env_args(segment: &str, words: &[(usize, usize)], mut idx: usize) -> Option<usize> {
@@ -333,11 +473,60 @@ mod tests {
     }
 
     #[test]
-    fn pipe_substitution_and_heredoc_stay() {
-        assert_eq!(rw("cargo test | head"), None);
+    fn substitution_heredoc_and_redirection_stay() {
         assert_eq!(rw("echo $(cargo test)"), None);
         assert_eq!(rw("cargo test <<EOF"), None);
         assert_eq!(rw("cargo test > out.txt"), None);
+        assert_eq!(rw("cargo test <(echo)"), None);
+        assert_eq!(rw("cargo test >(echo)"), None);
+        assert_eq!(rw("cargo test `echo hi`"), None);
+        assert_eq!(rw("cargo test\n"), None);
+        assert_eq!(rw("cargo test | head > out.txt"), None);
+    }
+
+    #[test]
+    fn simple_shapers_wrap_and_other_pipes_stay() {
+        assert_eq!(
+            rw("cargo test | head"),
+            Some("esuna --then 'head' cargo test".into())
+        );
+        assert_eq!(
+            rw("cargo test | tail -n 20"),
+            Some("esuna --then 'tail -n 20' cargo test".into())
+        );
+        assert_eq!(
+            rw("git diff | head -50"),
+            Some("esuna --then 'head -50' git diff".into())
+        );
+        assert_eq!(
+            rw("rg foo | head"),
+            Some("esuna --then 'head' rg foo".into())
+        );
+        assert_eq!(
+            rw("git diff | grep foo"),
+            Some("esuna --then 'grep foo' git diff".into())
+        );
+        assert_eq!(
+            rw("FOO=1 cargo test | head"),
+            Some("FOO=1 esuna --then 'head' cargo test".into())
+        );
+        assert_eq!(
+            rw(r#"git diff | grep "it's here""#),
+            Some(r#"esuna --then 'grep "it'\''s here"' git diff"#.into())
+        );
+        assert_eq!(rw("cargo test | grep ok"), None);
+        assert_eq!(rw("cargo test | wc -l"), None);
+        assert_eq!(rw("cargo test | tail -f"), None);
+        assert_eq!(rw("cargo test | grep -q x"), None);
+        assert_eq!(rw("a | b | c"), None);
+        assert_eq!(rw("cargo test | tail && deploy"), None);
+        assert_eq!(rw("cargo test | tail || x"), None);
+        assert_eq!(rw("set -o pipefail; cargo test | tail"), None);
+        assert_eq!(rw("esuna cargo test | head"), None);
+        assert_eq!(
+            rw("cargo test | tail; set -o pipefail"),
+            Some("esuna --then 'tail' cargo test; set -o pipefail".into())
+        );
     }
 
     #[test]

@@ -16,6 +16,19 @@ pub struct Filter {
     pub tests: Vec<FilterTest>,
 }
 
+impl Filter {
+    /// Stages that only strip ANSI (or a `lines` filter that drops nothing) may
+    /// feed `grep`. Unknown and lossy strategies return false: a dropped line
+    /// would make `grep` miss a match the shell would have found.
+    pub fn pipe_lossless_only(&self) -> bool {
+        match self.strategy.as_str() {
+            "git-diff" | "grep" => true,
+            "lines" => self.drop.is_empty() && self.keep.is_empty(),
+            _ => false,
+        }
+    }
+}
+
 pub struct FilterTest {
     pub name: String,
     pub input: String,
@@ -190,4 +203,36 @@ pub fn run_filter_tests(filters: &[Filter]) -> Vec<String> {
         }
     }
     failures
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn filter(strategy: &str, drop: &[&str], keep: &[&str]) -> Filter {
+        Filter {
+            id: "sample".into(),
+            pattern: Regex::new(".").unwrap(),
+            strategy: strategy.into(),
+            tool: "sample".into(),
+            ok_line: None,
+            drop: drop.iter().map(|pat| Regex::new(pat).unwrap()).collect(),
+            keep: keep.iter().map(|pat| Regex::new(pat).unwrap()).collect(),
+            filter_stderr: false,
+            tests: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn pipe_lossless_follows_the_strategy_name() {
+        let filters = builtin_filters();
+        let by = |id: &str| filters.iter().find(|item| item.id == id).unwrap();
+        assert!(by("git-diff").pipe_lossless_only());
+        assert!(by("grep").pipe_lossless_only());
+        assert!(!by("cargo-test").pipe_lossless_only());
+        assert!(!by("git-status").pipe_lossless_only());
+        assert!(filter("lines", &[], &[]).pipe_lossless_only());
+        assert!(!filter("lines", &["^noise"], &[]).pipe_lossless_only());
+        assert!(!filter("custom", &[], &[]).pipe_lossless_only());
+    }
 }

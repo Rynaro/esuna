@@ -87,6 +87,7 @@ pub fn evaluate(
                     crate::strategies::Shown {
                         text: stderr.clone(),
                         archived: None,
+                        pointer: None,
                     }
                 };
                 format!("{}{}", out.text, err.text)
