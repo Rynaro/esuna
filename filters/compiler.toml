@@ -1,0 +1,12 @@
+schema_version = 1
+id = "compiler"
+description = "Drop compile progress. Keep diagnostics and file spans."
+match = '^(?:cargo(?:\s+\+[\w.-]+)?\s+(?:build|check|clippy)|go\s+build|tsc|mypy)\b'
+strategy = "compiler"
+tool = "compiler"
+
+[[tests]]
+name = "keeps the rustc diagnostic"
+exit = 101
+input = "   Compiling demo v0.1.0\nerror[E0308]: mismatched types\n --> src/main.rs:2:18\n"
+expected = "error[E0308]: mismatched types\n --> src/main.rs:2:18\n"

@@ -1,0 +1,11 @@
+schema_version = 1
+id = "git-diff"
+description = "Strip ANSI from git diff and git show. Hunks stay intact."
+match = '^git\s+(?:diff|show)\b'
+strategy = "git-diff"
+tool = "git diff"
+
+[[tests]]
+name = "strips bold and keeps the hunk"
+input = "\u001b[1mdiff --git a/a b/a\u001b[m\n+b\n"
+expected = "diff --git a/a b/a\n+b\n"

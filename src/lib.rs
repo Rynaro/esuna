@@ -1,0 +1,151 @@
+//! Deterministic command filter. Rewrites a shell command onto `esuna`,
+//! runs the real tool, and shrinks stdout without rewriting conversation history.
+
+mod ansi;
+mod exec;
+mod filters;
+mod guard;
+mod hook;
+mod recall;
+mod rewrite;
+mod strategies;
+mod tokens;
+
+pub use exec::execute;
+pub use filters::{builtin_filters, load_filters, run_filter_tests, Filter};
+pub use hook::hook_response;
+pub use recall::{recall_dir, store, Recall};
+pub use rewrite::rewrite;
+pub use strategies::{apply, present, render_body, Candidate, Ctx, Fidelity};
+pub use tokens::estimate_tokens;
+
+pub fn entry() -> i32 {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match dispatch(&args) {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("esuna: {err}");
+            1
+        }
+    }
+}
+
+fn dispatch(args: &[String]) -> Result<i32, String> {
+    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
+        print_help();
+        return Ok(0);
+    }
+    if args[0] == "-V" || args[0] == "--version" {
+        println!("esuna {}", env!("CARGO_PKG_VERSION"));
+        return Ok(0);
+    }
+    match args[0].as_str() {
+        "rewrite" => Ok(cmd_rewrite(&args[1..])),
+        "recall" => cmd_recall(&args[1..]),
+        "hook" => cmd_hook(&args[1..]),
+        "filters" => cmd_filters(&args[1..]),
+        other if other.starts_with('-') => Err(format!("unknown flag {other}")),
+        _ => Ok(execute(
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        )),
+    }
+}
+
+fn cmd_rewrite(args: &[String]) -> i32 {
+    let command = command_text(args);
+    match rewrite(&command, &load_filters()) {
+        Some(rewritten) => {
+            println!("{rewritten}");
+            3
+        }
+        None => 1,
+    }
+}
+
+fn cmd_recall(args: &[String]) -> Result<i32, String> {
+    let id = args
+        .iter()
+        .find(|a| *a != "--")
+        .ok_or_else(|| "usage: esuna recall <hash>".to_string())?;
+    let dir = recall_dir();
+    let path = if std::path::Path::new(id).is_file() {
+        std::path::PathBuf::from(id)
+    } else {
+        dir.join(format!("{id}.raw"))
+    };
+    let bytes = std::fs::read(&path).map_err(|_| format!("no recall file for {id}"))?;
+    let mut stdout = std::io::stdout().lock();
+    use std::io::Write;
+    stdout.write_all(&bytes).map_err(|e| e.to_string())?;
+    Ok(0)
+}
+
+fn cmd_hook(args: &[String]) -> Result<i32, String> {
+    let agent = args
+        .first()
+        .filter(|a| *a != "--")
+        .ok_or_else(|| "usage: esuna hook <claude|cursor|codex|opencode>".to_string())?;
+    let command_arg = command_text(if args.len() > 1 { &args[1..] } else { &[] });
+    let mut stdin = String::new();
+    if command_arg.is_empty() {
+        use std::io::Read;
+        std::io::stdin()
+            .read_to_string(&mut stdin)
+            .map_err(|e| e.to_string())?;
+    }
+    match hook_response(agent, &stdin, &command_arg, &load_filters()) {
+        Some(body) => {
+            println!("{body}");
+            Ok(0)
+        }
+        None => Ok(0),
+    }
+}
+
+fn cmd_filters(args: &[String]) -> Result<i32, String> {
+    match args.first().map(String::as_str) {
+        Some("test") => {
+            let failures = run_filter_tests(&builtin_filters());
+            if failures.is_empty() {
+                println!("ok");
+                Ok(0)
+            } else {
+                for failure in &failures {
+                    eprintln!("{failure}");
+                }
+                Ok(1)
+            }
+        }
+        _ => Err("usage: esuna filters test".into()),
+    }
+}
+
+fn command_text(args: &[String]) -> String {
+    let rest = if args.first().is_some_and(|a| a == "--") {
+        &args[1..]
+    } else {
+        args
+    };
+    rest.join(" ")
+}
+
+fn print_help() {
+    println!(
+        "\
+esuna {version} — filter agent command output
+
+  esuna rewrite -- <command>     print a wrapped command, exit 3
+                                 exit 1 when the command is left untouched
+  esuna <tool> [args...]         run the tool and filter its output
+  esuna recall <hash>            print archived raw bytes
+  esuna hook <agent>             PreToolUse adapter (claude, cursor, codex, opencode)
+  esuna filters test             run inline filter fixtures
+
+ESUNA_DISABLED=1 on a command skips wrapping.
+ESUNA_RECALL_DIR sets the archive directory.
+A rewritten command is not auto-approved: Claude and Cursor keep their own
+permission check. Codex requires a protocol-level allow for the replacement
+to apply, and then runs its own approval on the wrapped command.",
+        version = env!("CARGO_PKG_VERSION")
+    );
+}

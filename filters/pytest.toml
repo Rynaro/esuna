@@ -1,0 +1,12 @@
+schema_version = 1
+id = "pytest"
+description = "Drop pytest progress dots and section banners. Keep assertion text and file:line."
+match = '^(?:pytest|python3?\s+-m\s+pytest)\b'
+strategy = "pytest"
+tool = "pytest"
+
+[[tests]]
+name = "keeps the assertion"
+exit = 1
+input = ".F  [100%]\n=== FAILURES ===\nE       assert 1 == 2\ntest_x.py:5: AssertionError\nFAILED test_x.py::test_bad - assert 1 == 2\n"
+expected = "E       assert 1 == 2\ntest_x.py:5: AssertionError\nFAILED test_x.py::test_bad - assert 1 == 2\n"

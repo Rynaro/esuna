@@ -1,0 +1,7 @@
+[1mdiff --git a/a.txt b/a.txt[m
+[1mindex 7898192..422c2b7 100644[m
+[1m--- a/a.txt[m
+[1m+++ b/a.txt[m
+[36m@@ -1 +1,2 @@[m
+ a[m
+[32m+[m[32mb[m

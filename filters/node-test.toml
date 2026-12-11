@@ -1,0 +1,12 @@
+schema_version = 1
+id = "node-test"
+description = "Drop passing node:test and vitest lines. Keep failures, counts, and assertion errors."
+match = '^(?:vitest|node\s+--test)\b'
+strategy = "node-test"
+tool = "node --test"
+
+[[tests]]
+name = "keeps the assertion error"
+exit = 1
+input = "✔ ok (1ms)\n✖ bad (1ms)\nℹ tests 2\nℹ suites 0\nℹ fail 1\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n"
+expected = "✖ bad (1ms)\nℹ tests 2\nℹ fail 1\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n"

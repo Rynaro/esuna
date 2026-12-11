@@ -1,0 +1,4 @@
+# esuna.build
+./main.go:3:9: declared and not used: x
+./main.go:3:17: cannot use "no" (untyped string constant) as int value in variable declaration
+EXIT:1
