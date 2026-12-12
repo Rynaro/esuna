@@ -9,3 +9,9 @@ tool = "git status"
 name = "keeps modified and drops the hint"
 input = "On branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n\tmodified:   a.txt\n"
 expected = "On branch main\nChanges not staged for commit:\n\tmodified:   a.txt\n"
+
+[[tests]]
+name = "keeps a fatal line"
+exit = 128
+input = "fatal: not a git repository\n"
+expected = "fatal: not a git repository\n"

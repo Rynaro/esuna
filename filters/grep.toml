@@ -18,3 +18,9 @@ context = 0
 name = "strips color and keeps both matches"
 input = "\u001b[32m1\u001b[0m:alpha\n"
 expected = "1:alpha\n"
+
+[[tests]]
+name = "keeps a failing match"
+exit = 1
+input = "src/main.rs:1:error: bad\n"
+expected = "src/main.rs:1:error: bad\n"

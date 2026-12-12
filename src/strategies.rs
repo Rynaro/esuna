@@ -51,24 +51,32 @@ pub struct Shown {
 }
 
 pub fn apply(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> Candidate {
-    match filter.strategy.as_str() {
-        "rust-test" => drop_lines(raw, rust_noise, filter, ctx),
-        "go-test" => drop_lines(raw, go_noise, filter, ctx),
-        "pytest" => drop_lines(raw, pytest_noise, filter, ctx),
-        "node-test" => drop_lines(raw, node_noise, filter, ctx),
-        "compiler" => drop_lines(raw, compiler_noise, filter, ctx),
-        "linter" => finalize(linter(raw, filter, ctx), filter, ctx),
-        "git-status" => finalize(git_status(raw), filter, ctx),
-        "git-log" => finalize(git_log(raw, ctx.command), filter, ctx),
-        "git-diff" => ansi_then(raw, filter, ctx, true),
-        "grep" => ansi_then(raw, filter, ctx, false),
-        "pkg" => drop_lines(raw, pkg_noise, filter, ctx),
-        "lines" => lines_mode(raw, filter, ctx),
+    if !filter.stages.is_empty() {
+        return crate::dsl::run(filter, raw, ctx);
+    }
+    apply_named(filter, &filter.strategy, raw, ctx)
+}
+
+pub(crate) fn apply_named(filter: &Filter, strategy: &str, raw: &str, ctx: &Ctx<'_>) -> Candidate {
+    match strategy {
+        "rust-test" => drop_lines(raw, rust_noise, filter, strategy, ctx),
+        "go-test" => drop_lines(raw, go_noise, filter, strategy, ctx),
+        "pytest" => drop_lines(raw, pytest_noise, filter, strategy, ctx),
+        "node-test" => drop_lines(raw, node_noise, filter, strategy, ctx),
+        "compiler" => drop_lines(raw, compiler_noise, filter, strategy, ctx),
+        "linter" => finalize(linter(raw, filter, ctx), strategy, filter, ctx),
+        "git-status" => finalize(git_status(raw), strategy, filter, ctx),
+        "git-log" => finalize(git_log(raw, ctx.command), strategy, filter, ctx),
+        "git-diff" => ansi_then(raw, filter, strategy, ctx, true),
+        "grep" => ansi_then(raw, filter, strategy, ctx, false),
+        "pkg" => drop_lines(raw, pkg_noise, filter, strategy, ctx),
+        "lines" => lines_mode(raw, filter, strategy, ctx),
         _ => finalize(
             Candidate {
                 text: raw.to_string(),
                 fidelity: Fidelity::Lossless,
             },
+            strategy,
             filter,
             ctx,
         ),
@@ -81,14 +89,14 @@ fn budget_suppressed(ctx: &Ctx<'_>) -> bool {
     matches!(ctx.pipe, Some(PipeKind::Grep))
 }
 
-fn finalize(candidate: Candidate, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
+fn finalize(candidate: Candidate, strategy: &str, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
     if budget_suppressed(ctx) {
         return candidate;
     }
-    let Some(limits) = budget::effective(&filter.strategy, filter.budget.as_ref()) else {
+    let Some(limits) = budget::effective(strategy, filter.budget.as_ref()) else {
         return candidate;
     };
-    let text = if filter.strategy == "git-diff" {
+    let text = if strategy == "git-diff" {
         budget::apply_diff(&candidate.text, &limits, ctx.exit_code)
     } else {
         budget::apply(&candidate.text, &limits, ctx.exit_code)
@@ -101,7 +109,7 @@ fn finalize(candidate: Candidate, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
     Candidate { text, fidelity }
 }
 
-fn ansi_then(raw: &str, filter: &Filter, ctx: &Ctx<'_>, diff: bool) -> Candidate {
+fn ansi_then(raw: &str, filter: &Filter, strategy: &str, ctx: &Ctx<'_>, diff: bool) -> Candidate {
     let stripped = strip_ansi(raw);
     if budget_suppressed(ctx) {
         return Candidate {
@@ -109,7 +117,7 @@ fn ansi_then(raw: &str, filter: &Filter, ctx: &Ctx<'_>, diff: bool) -> Candidate
             fidelity: Fidelity::Lossless,
         };
     }
-    let Some(limits) = budget::effective(&filter.strategy, filter.budget.as_ref()) else {
+    let Some(limits) = budget::effective(strategy, filter.budget.as_ref()) else {
         return Candidate {
             text: stripped,
             fidelity: Fidelity::Lossless,
@@ -130,6 +138,10 @@ fn ansi_then(raw: &str, filter: &Filter, ctx: &Ctx<'_>, diff: bool) -> Candidate
 
 pub fn render_body(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> String {
     shown_body(filter, raw, ctx).0
+}
+
+pub(crate) fn preview(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> (String, Fidelity) {
+    shown_body(filter, raw, ctx)
 }
 
 fn shown_body(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> (String, Fidelity) {
@@ -199,12 +211,18 @@ fn with_pointer(body: &str, pointer: &str) -> String {
     out
 }
 
-fn drop_lines(raw: &str, noise: fn(&str) -> bool, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
+fn drop_lines(
+    raw: &str,
+    noise: fn(&str) -> bool,
+    filter: &Filter,
+    strategy: &str,
+    ctx: &Ctx<'_>,
+) -> Candidate {
     let kept: Vec<&str> = raw.lines().filter(|line| !noise(line)).collect();
-    finish(raw, kept, filter, ctx)
+    finish(raw, kept, filter, strategy, ctx)
 }
 
-fn finish(raw: &str, kept: Vec<&str>, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
+fn finish(raw: &str, kept: Vec<&str>, filter: &Filter, strategy: &str, ctx: &Ctx<'_>) -> Candidate {
     let collapsed = collapse(kept);
     if collapsed.is_empty() {
         if ctx.exit_code == 0 {
@@ -217,6 +235,7 @@ fn finish(raw: &str, kept: Vec<&str>, filter: &Filter, ctx: &Ctx<'_>) -> Candida
                     text: format!("{line}\n"),
                     fidelity: Fidelity::Lossy,
                 },
+                strategy,
                 filter,
                 ctx,
             );
@@ -226,6 +245,7 @@ fn finish(raw: &str, kept: Vec<&str>, filter: &Filter, ctx: &Ctx<'_>) -> Candida
                 text: String::new(),
                 fidelity: Fidelity::Lossy,
             },
+            strategy,
             filter,
             ctx,
         );
@@ -236,7 +256,7 @@ fn finish(raw: &str, kept: Vec<&str>, filter: &Filter, ctx: &Ctx<'_>) -> Candida
     } else {
         Fidelity::Lossy
     };
-    finalize(Candidate { text, fidelity }, filter, ctx)
+    finalize(Candidate { text, fidelity }, strategy, filter, ctx)
 }
 
 fn collapse(lines: Vec<&str>) -> Vec<&str> {
@@ -450,7 +470,7 @@ enum LogState {
     Body,
 }
 
-fn lines_mode(raw: &str, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
+fn lines_mode(raw: &str, filter: &Filter, strategy: &str, ctx: &Ctx<'_>) -> Candidate {
     let kept: Vec<&str> = raw
         .lines()
         .filter(|line| {
@@ -460,5 +480,5 @@ fn lines_mode(raw: &str, filter: &Filter, ctx: &Ctx<'_>) -> Candidate {
             !filter.drop.iter().any(|re| re.is_match(line))
         })
         .collect();
-    finish(raw, kept, filter, ctx)
+    finish(raw, kept, filter, strategy, ctx)
 }

@@ -96,7 +96,7 @@ Esuna rewrites matched command segments and does not widen host permissions. Cla
 | `esuna trust --status [--json]` | Exit 1 when a project filter is untrusted |
 | `esuna untrust [--path dir]` | Forget a project's filter approval |
 | `esuna hook <agent>` | Host hook (`claude`, `cursor`, `codex`, `opencode`); reads JSON from stdin for Claude/Cursor/Codex |
-| `esuna filters test` | Run filter fixture tests |
+| `esuna filters test\|check\|list\|which\|run` | Exercise filter files. `esuna filter` is the same command. See `docs/FILTERS.md`. |
 | `esuna eval <session.json>` | Evaluate a session fixture |
 | `-h` / `--help`, `-V` / `--version` | Help or `esuna <version>` |
 
@@ -111,10 +111,10 @@ usage: esuna eval <session.json> [--raw-usage <file> --filtered-usage <file>]
 Filters:
 
 ```text
-usage: esuna filters test
+usage: esuna filters <test|check|list|which|run>
 ```
 
-(subcommand `test` only.)
+`esuna filter` is an alias. Schema 2 and the stage list are in `docs/FILTERS.md`.
 
 ### Exit codes
 
@@ -166,7 +166,7 @@ Built-in rules (from filter metadata):
 | git-status | Keep branch, dirty paths, and untracked files. Drop git's hint lines. | git-status | git status |
 | git-log | Keep commit hash, date, and subject. A patch log is only ANSI-stripped. | git-log | git log |
 | git-diff | Strip ANSI from git diff and git show. Cap large diffs and keep hunk headers. | git-diff | git diff |
-| pkg | Drop package-install timing. Keep errors and the final summary. | pkg | npm install |
+| pkg | Drop package-install timing. Keep errors and the final summary. | drop, budget | npm install |
 | grep | Strip ANSI from rg and grep. Cap long match lists and keep failure lines. | grep | rg |
 
 **Match shapes** (illustrative): `cargo test` (optional toolchain prefix); `go test`; `pytest` or `python -m pytest`; `vitest` or `node --test`; `cargo build|check|clippy`, `go build`, `tsc`, `mypy`; `ruff`, `eslint`, `golangci-lint`; `git status`; `git log`; `git diff` or `git show`; `npm`/`pnpm`/`yarn` install and `cargo fetch`; `rg` or `grep`.

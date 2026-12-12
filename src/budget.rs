@@ -11,6 +11,7 @@ const DIFF_CHANGED_PER_FILE: usize = 150;
 const DIFF_TOTAL_DEFAULT: usize = 800;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Budget {
     #[serde(default)]
     pub max_lines: Option<u32>,

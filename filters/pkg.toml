@@ -1,9 +1,22 @@
-schema_version = 1
+schema_version = 2
 id = "pkg"
 description = "Drop package-install timing. Keep errors and the final summary."
 match = '^(?:npm\s+(?:install|ci|i)|pnpm\s+(?:install|i)|yarn\s+install|cargo\s+fetch)\b'
-strategy = "pkg"
 tool = "npm install"
+filter_stderr = true
+
+[[stage]]
+kind = "drop"
+patterns = ['^\s*npm timing', '^\s*npm http', '^\s*npm notice', 'idealTree', 'reify:']
+
+[[stage]]
+kind = "budget"
+max_lines = 400
+head = 60
+tail = 80
+context = 2
+dedup = "global"
+dedup_min = 3
 
 [[tests]]
 name = "keeps the error"

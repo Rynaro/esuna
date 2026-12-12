@@ -3,8 +3,10 @@
 
 mod ansi;
 pub mod budget;
+mod cmd_filters;
 mod cmd_trust;
 mod config;
+mod dsl;
 pub mod eval;
 mod exec;
 mod filters;
@@ -20,7 +22,7 @@ mod tokens;
 mod trust;
 
 pub use exec::execute;
-pub use filters::{builtin_filters, load_filters, run_filter_tests, Filter};
+pub use filters::{builtin_filters, load_filters, parse_filter, run_filter_tests, Filter};
 pub use hook::{hook_response, hook_response_with};
 pub use recall::{
     list_entries, pointer, prune, read_archive, recall_dir, resolve, store, store_with, Recall,
@@ -56,7 +58,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
         "trust" => cmd_trust::cmd_trust(&args[1..]),
         "untrust" => cmd_trust::cmd_untrust(&args[1..]),
         "hook" => cmd_hook(&args[1..]),
-        "filters" => cmd_filters(&args[1..]),
+        "filters" | "filter" => cmd_filters::cmd_filters(&args[1..]),
         "eval" => cmd_eval(&args[1..]),
         "--then" => Ok(cmd_then(&args[1..])),
         other if other.starts_with('-') => Err(format!("unknown flag {other}")),
@@ -234,25 +236,7 @@ fn tempfile_dir() -> Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 
-fn cmd_filters(args: &[String]) -> Result<i32, String> {
-    match args.first().map(String::as_str) {
-        Some("test") => {
-            let failures = run_filter_tests(&builtin_filters());
-            if failures.is_empty() {
-                println!("ok");
-                Ok(0)
-            } else {
-                for failure in &failures {
-                    eprintln!("{failure}");
-                }
-                Ok(1)
-            }
-        }
-        _ => Err("usage: esuna filters test".into()),
-    }
-}
-
-fn command_text(args: &[String]) -> String {
+pub(crate) fn command_text(args: &[String]) -> String {
     let rest = if args.first().is_some_and(|a| a == "--") {
         &args[1..]
     } else {
@@ -281,7 +265,8 @@ esuna {version} — filter agent command output
                                  exit 1 when a project filter is untrusted
   esuna untrust [--path dir]     forget project filter approval
   esuna hook <agent>             PreToolUse adapter (claude, cursor, codex, opencode)
-  esuna filters test             run inline filter fixtures
+  esuna filters <test|check|list|which|run>
+                                 alias: esuna filter
   esuna eval <session.json>      compare raw and filtered session output
 
 ESUNA_DISABLED=1 on a command skips wrapping.

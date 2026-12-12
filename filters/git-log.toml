@@ -10,3 +10,10 @@ name = "drops author and body"
 command = "git log"
 input = "commit abc\nAuthor: a <a@a>\nDate:   Mon\n\n    subject\n\n    body line\n"
 expected = "commit abc\nDate:   Mon\n\n    subject\n"
+
+[[tests]]
+name = "keeps a fatal line"
+exit = 128
+command = "git log"
+input = "fatal: not a git repository\n"
+expected = "fatal: not a git repository\n"
