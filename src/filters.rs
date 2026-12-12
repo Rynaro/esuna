@@ -22,6 +22,30 @@ pub struct Filter {
     pub origin: Origin,
     pub source: String,
     pub tests: Vec<FilterTest>,
+    pub repeat_collapse: bool,
+    pub loosen: u8,
+}
+
+pub(crate) fn repeat_collapse_default(id: &str) -> bool {
+    matches!(
+        id,
+        "cargo-test"
+            | "cargo-nextest"
+            | "go-test"
+            | "node-test"
+            | "pytest"
+            | "rspec"
+            | "rails-test"
+            | "jest"
+            | "compiler"
+            | "tsc"
+            | "go-vet"
+            | "rubocop"
+            | "linter"
+            | "git-status"
+            | "pkg"
+            | "bundle"
+    )
 }
 
 fn stage_is_pipe_safe(stage: &Stage) -> bool {
@@ -550,6 +574,14 @@ fn load(include_untrusted: bool) -> Vec<Filter> {
             filters.push(filter);
         }
     }
+    let levels = crate::calibrate::read_levels();
+    if !levels.is_empty() {
+        for filter in &mut filters {
+            if let Some(level) = levels.get(&filter.id) {
+                filter.loosen = (*level).min(2);
+            }
+        }
+    }
     filters
 }
 
@@ -679,9 +711,11 @@ fn check_v1(
         "git-status" | "git-log" | "git-diff" | "grep"
     ));
     let tests = take_tests(&def.tool, def.tests);
+    let id = def.id.into_inner();
+    let repeat_collapse = repeat_collapse_default(&id);
     (
         Some(Filter {
-            id: def.id.into_inner(),
+            id,
             pattern,
             strategy: def.strategy,
             tool: def.tool,
@@ -695,6 +729,8 @@ fn check_v1(
             origin: Origin::Builtin,
             source: String::new(),
             tests,
+            repeat_collapse,
+            loosen: 0,
         }),
         diagnostics.clone(),
     )
@@ -768,9 +804,11 @@ fn check_v2(
         return (None, diagnostics.clone());
     }
     let tests = take_tests(&def.tool, def.tests);
+    let id = def.id.into_inner();
+    let repeat_collapse = repeat_collapse_default(&id);
     (
         Some(Filter {
-            id: def.id.into_inner(),
+            id,
             pattern,
             strategy: String::new(),
             tool: def.tool,
@@ -784,6 +822,8 @@ fn check_v2(
             origin: Origin::Builtin,
             source: String::new(),
             tests,
+            repeat_collapse,
+            loosen: 0,
         }),
         diagnostics.clone(),
     )
@@ -1188,6 +1228,8 @@ mod tests {
             origin: Origin::Builtin,
             source: String::new(),
             tests: Vec::new(),
+            repeat_collapse: false,
+            loosen: 0,
         }
     }
 
@@ -1203,5 +1245,58 @@ mod tests {
         assert!(!filter("lines", &["^noise"], &[]).pipe_lossless_only());
         assert!(!filter("custom", &[], &[]).pipe_lossless_only());
         assert!(!by("pkg").pipe_lossless_only());
+    }
+
+    #[test]
+    fn repeat_collapse_defaults_follow_the_filter_id() {
+        for id in [
+            "cargo-test",
+            "cargo-nextest",
+            "go-test",
+            "node-test",
+            "pytest",
+            "rspec",
+            "rails-test",
+            "jest",
+            "compiler",
+            "tsc",
+            "go-vet",
+            "rubocop",
+            "linter",
+            "git-status",
+            "pkg",
+            "bundle",
+        ] {
+            assert!(repeat_collapse_default(id), "{id}");
+        }
+        for id in [
+            "git-log",
+            "git-diff",
+            "git-write",
+            "docker-ps",
+            "docker-logs",
+            "docker-build",
+            "docker-compose",
+            "kubectl-get",
+            "kubectl-logs",
+            "kubectl-describe",
+            "kubectl-apply",
+            "terraform-plan",
+            "terraform-init",
+            "ls",
+            "find",
+            "tree",
+            "cat",
+            "grep",
+        ] {
+            assert!(!repeat_collapse_default(id), "{id}");
+        }
+        assert!(!repeat_collapse_default("custom-tool"));
+        let filters = builtin_filters();
+        let cargo = filters.iter().find(|item| item.id == "cargo-test").unwrap();
+        assert!(cargo.repeat_collapse);
+        assert_eq!(cargo.loosen, 0);
+        let diff = filters.iter().find(|item| item.id == "git-diff").unwrap();
+        assert!(!diff.repeat_collapse);
     }
 }

@@ -161,10 +161,15 @@ fn apply_stage(stage: &Stage, text: &str, filter: &Filter, ctx: &Ctx<'_>) -> (St
             }
         }
         Stage::Budget { limits, min_lines } => {
+            let limits = if filter.loosen == 1 {
+                budget::loosen_line_caps(limits)
+            } else {
+                limits.clone()
+            };
             if min_lines.is_some_and(|min| line_count(text) <= min as usize) {
                 (text.to_string(), false)
             } else {
-                changed(budget::apply(text, limits, ctx.exit_code), text)
+                changed(budget::apply(text, &limits, ctx.exit_code), text)
             }
         }
         Stage::ContextTrim {

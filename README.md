@@ -6,7 +6,7 @@ Rust **0.1.0**, **Apache-2.0** (see [License](#license)), unpublished (`publish 
 
 ## What it does
 
-Esuna is a deterministic command filter for agent hosts. A hook rewrites shell commands so each matched segment runs through `esuna <tool>`, or through `esuna --then '<shaper>' <tool>` when the segment is a single `head`, `tail`, or `grep` pipe. Esuna executes the real argv, then shrinks noisy stdout with tool-specific strategies. When filtering is lossy, it archives the raw output and appends a pointer agents can follow later. `esuna recall <hash>` restores those archived bytes. Large archives can also be searched with `esuna query`. Conversation history and transcripts are not rewritten—only the command output the host sees from the wrapped run changes.
+Esuna is a deterministic command filter for agent hosts. A hook rewrites shell commands so each matched segment runs through `esuna <tool>`, or through `esuna --then '<shaper>' <tool>` when the segment is a single `head`, `tail`, or `grep` pipe. Esuna executes the real argv, then shrinks noisy stdout with tool-specific strategies. When filtering is lossy, it archives the raw output and appends a pointer agents can follow later. `esuna recall <hash>` restores those archived bytes. Large archives can also be searched with `esuna query`. Conversation history and transcripts are not rewritten—only the command output the host sees from the wrapped run changes. That output is a function of the raw bytes and local history state. Identical raw bytes and identical local state produce identical output, and the result is still append-only: a later run does not rewrite an earlier turn.
 
 ## Start here
 
@@ -97,9 +97,21 @@ xychart-beta
 
 `esuna init` merges one fail-open hook per host. It recognizes its own entries by a command containing `esuna hook` and leaves every other entry untouched. `--dry-run` prints unified diffs and writes nothing. The first write copies the previous file to `<file>.esuna.bak` once. Hook paths and the OpenCode plugin directory are in [docs/HOOKS.md](docs/HOOKS.md).
 
-A filtered run then appends one history row: command class (`cargo test`, not the arguments), filter id, exit, wall time, byte counts, estimated tokens, whether the run was lossy, a recall hash, and a hash of the working directory. The runs table does not store arguments, paths, or output text. `ESUNA_HISTORY=0` writes no database. `ESUNA_DATA_DIR` selects the directory (the file is `esuna.db`); the default is `~/.local/share/esuna/esuna.db`. A corrupt or unreadable database does not change the command's exit code. Overflow indexing is skipped in that case, so the pointer has no `query:` line; the archive is still readable. `esuna hook` and `esuna rewrite` do not open it.
+A filtered run then appends one history row: command class (`cargo test`, not the arguments), filter id, exit, wall time, byte counts, estimated tokens, whether the run was lossy, a recall hash, a hash of the working directory, an optional session id, and a hash of the text that was shown. The runs table does not store arguments, paths, or output text. A `last_run` row stores a hash of the session (or time window), the project, and the normalized command, plus the exit, the raw hash, and a short tail. That hash's inputs are not stored. `ESUNA_HISTORY=0` writes no database. `ESUNA_DATA_DIR` selects the directory (the file is `esuna.db`); the default is `~/.local/share/esuna/esuna.db`. A corrupt or unreadable database does not change the command's exit code. Overflow indexing is skipped in that case, so the pointer has no `query:` line; the archive is still readable. `esuna hook` and `esuna rewrite` do not open it.
 
 `esuna gain` prints those estimates with the counts they come from. Estimated tokens are `ceil(bytes/4)`, **not a provider bill**. Recall rate is recalls divided by lossy runs, shown as both numbers.
+
+When the matched filter allows repeat collapse, a second run can replace the shown body. All of these have to hold: the filter's repeat collapse flag is on, a previous run of the same session (or the same time window), project, and normalized command exists within 20 minutes, the exit code and raw bytes match, and stdout is not a terminal. The replacement is deterministic and has no timestamp:
+
+```text
+esuna: identical to the previous run of this command (exit=101, 12 lines, raw=0123abcd); showing the last 5 lines
+```
+
+The tail is the last five lines of the previous shown body, so the verdict is still visible if the host dropped the earlier result. `raw=` is the first eight hex characters of the raw output hash; `esuna recall` with that prefix reads the archive when one was stored. `ESUNA_COLLAPSE=0` leaves the normal output and exit code in place. User config `[collapse] mode` is `tail` (the default), `marker` (the first line only), or `off`. A missing database, a lock, or `ESUNA_HISTORY=0` does the same: no collapse, and the exit code is unchanged. `ESUNA_SESSION` on a rewritten command is the sanitized session id (`[A-Za-z0-9_-]`, at most 64 characters). Hooks add it only when the payload has a session id (`session_id` for Claude, `conversation_id` for Cursor, either field for Codex).
+
+`esuna calibrate` computes, per filter over the last 30 days, lossy runs, recalls matched by recall hash, the recall rate, and the median token estimate. Estimated tokens are `ceil(bytes/4)`, not a provider bill. It is a dry run unless `--apply` is passed. `--apply` writes `~/.config/esuna/calibration.toml` and only records `loosen` of 1 or 2. Loosen 1 doubles head, tail, and max line caps. Loosen 2 keeps an ANSI strip and drops nothing else. Calibration never tightens a filter and never edits project filter files. A filter already at loosen 1 moves to 2 only when the recall rate since that file was written is still above the threshold. `--reset` deletes the file. The runtime reads the file and does not rewrite it.
+
+`esuna doctor` prints the binary path and version, which hosts have hooks installed, project-filter trust, database size, the recall directory against its policy, filters flagged by calibration, and the same not-a-bill note. It exits 0 when no database and no host configs exist.
 
 `esuna discover` reads Claude Code and Codex session logs for commands no loaded filter matches. `esuna learn "<class>"` writes a schema 2 draft under `.esuna/filters/` and does not trust it. Review the file, then run `esuna filters check` and `esuna trust` yourself.
 
@@ -128,6 +140,8 @@ Esuna rewrites matched command segments and does not widen host permissions. Cla
 | `esuna discover` | Unmatched commands from host session logs |
 | `esuna learn <class>` | Write an untrusted filter draft under `.esuna/filters/` |
 | `esuna history clear` | Delete history rows. `prune --older-than 90d` drops old rows |
+| `esuna calibrate [--since 30d]` | Dry-run recall stats. `--apply` writes calibration. `--reset` deletes it. `--min-runs`, `--threshold`, `--json` |
+| `esuna doctor` | Binary, hooks, trust, database, recall, and calibration |
 | `-h` / `--help`, `-V` / `--version` | Help or `esuna <version>` |
 
 `esuna hook opencode -- <command>` is used when the host passes a command argument (OpenCode plugin).
@@ -243,12 +257,16 @@ Built-in caps: `grep` keeps 200 lines (head 120, tail 40), truncates at 300 char
 | `ESUNA_RECALL_REDACT` | `1` (default) redacts secrets before they are archived, `0` stores verbatim |
 | `ESUNA_CODEX_AUTO_ALLOW=0` | Do not emit a Codex `allow` for a read-only rewrite |
 | `ESUNA_HOOK_DEBUG=1` | Print one JSON hook decision line on stderr |
+| `ESUNA_SESSION` | Session id added by a hook. Collapse uses the sanitized value |
+| `ESUNA_COLLAPSE=0` | Do not replace a repeated run |
+| `ESUNA_COLLAPSE_WINDOW_SECS` | Repeat window in seconds (default 1200) |
+| `~/.config/esuna/calibration.toml` | User-level loosen flags written by `esuna calibrate --apply` |
 
 **Recall directory** (first match): `ESUNA_RECALL_DIR` if set and non-empty; else `$HOME/.local/share/esuna/recall` when `HOME` is set; else `.esuna/recall`.
 
 An entry larger than the per-entry cap is not stored; the host sees the original output. After a successful store, esuna prunes expired files and then the oldest files until the directory is within the size cap, at most once every 10 minutes. `esuna recall --prune` prunes immediately. The entry just written, `<dir>/eval/`, and dotfiles are kept.
 
-User config is `[recall]` in `$ESUNA_CONFIG` or `$HOME/.config/esuna/config.toml` (`max_total_bytes`, `max_entry_bytes`, `ttl_days`, `compress`, `redact`). There is no project-level config file. Environment variables override the file. A config that does not parse is ignored and the defaults above apply.
+User config is `[recall]` in `$ESUNA_CONFIG` or `$HOME/.config/esuna/config.toml` (`max_total_bytes`, `max_entry_bytes`, `ttl_days`, `compress`, `redact`). `[collapse] mode` in that file is `tail`, `marker`, or `off`. There is no project-level config file. Environment variables override the file. A config that does not parse is ignored and the defaults above apply.
 
 **Project filters.** The project root is the nearest ancestor of the working directory that contains `.esuna/`, never `$HOME` itself. `esuna trust` records the SHA-256 of each project filter file under the canonical root. Editing a file or adding a new one clears that approval. A `.esuna` symlink that resolves outside the root is not trusted. Nothing is auto-trusted. Untrusted files are skipped on `rewrite`, `hook`, and normal execution; `esuna trust --status` reports each file as `trusted`, `untrusted (new)`, or `untrusted (modified)` and exits 0 only when every file is trusted or there are none. Off a terminal, `esuna trust` exits 1 unless `--yes` is passed. `$ESUNA_FILTERS` and `~/.config/esuna/filters.toml` do not use this gate.
 
@@ -266,7 +284,7 @@ Redaction runs only on bytes written to the archive, never on output shown to th
 
 ## Searching overflow
 
-When an archived entry is at least 12288 bytes, or the text shown to the host omitted lines, esuna indexes the redacted archive in the same SQLite file (`user_version` 2). Indexing is best-effort. If the database is missing, locked, newer than this build, or `ESUNA_HISTORY=0`, the command's exit code is unchanged, the archive is still written, and the pointer has no `query:` line.
+When an archived entry is at least 12288 bytes, or the text shown to the host omitted lines, esuna indexes the redacted archive in the same SQLite file (`user_version` 3). Version 3 keeps the overflow tables and adds `session` and `shown_hash` on `runs`, plus `last_run`. Indexing is best-effort. If the database is missing, locked, newer than this build, or `ESUNA_HISTORY=0`, the command's exit code is unchanged, the archive is still written, and the pointer has no `query:` line.
 
 `esuna query <hash|prefix> <terms...>` searches that index and prints matching chunks. It does not change anything already shown. Terms are split on whitespace and each one is quoted for FTS5, so characters such as `"`, `*`, `:`, and `-` are literals. `--fts` passes the terms through as raw FTS5 syntax. `--regex` scans that document's chunks with a regular expression instead. Porter and trigram rankings are fused with reciprocal rank fusion. `--limit` defaults to 5, `--context` to 2 lines from the archive, and `--max-bytes` to 4000. A hit looks like `[L120-148 · score 0.031]` followed by the chunk text. If more hits were dropped, the output ends with `… [N more hits; raise --limit]`. No matches prints `no matches` and exits 0. An unknown hash exits 1 with `no overflow index for <hash>` on stderr. An ambiguous prefix exits 1.
 

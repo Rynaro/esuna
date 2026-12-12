@@ -1,3 +1,4 @@
+use crate::collapse;
 use crate::filters::load_filters;
 use crate::history::{self, RunRecord};
 use crate::pipe::parse_shaper;
@@ -36,13 +37,15 @@ pub fn execute(argv: &[&str]) -> i32 {
     let _ = write!(io::stdout(), "{}", shown_out.text);
     let mut stats = stream_stats(&stdout, &shown_out);
     if filter.filter_stderr {
-        let shown_err = present(filter, &stderr, &ctx, Some(&dir));
+        let mut err_ctx = Ctx::new(&command, code);
+        err_ctx.allow_collapse = false;
+        let shown_err = present(filter, &stderr, &err_ctx, Some(&dir));
         let _ = write!(io::stderr(), "{}", shown_err.text);
         stats.add(&stream_stats(&stderr, &shown_err));
     } else {
         let _ = io::stderr().write_all(&output.stderr);
     }
-    remember(started, argv, &filter.id, code, &stats);
+    remember(started, argv, &filter.id, code, &stats, &stdout, &shown_out);
     code
 }
 
@@ -162,7 +165,16 @@ impl StreamStats {
     }
 }
 
-fn remember(started: Instant, argv: &[&str], filter_id: &str, code: i32, stats: &StreamStats) {
+fn remember(
+    started: Instant,
+    argv: &[&str],
+    filter_id: &str,
+    code: i32,
+    stats: &StreamStats,
+    raw_stdout: &str,
+    shown: &Shown,
+) {
+    let command = argv.join(" ");
     history::record(&RunRecord {
         cmd_class: history::classify_argv(argv),
         filter_id: Some(filter_id.to_string()),
@@ -174,6 +186,10 @@ fn remember(started: Instant, argv: &[&str], filter_id: &str, code: i32, stats: 
         est_shown: stats.est_shown,
         lossy: stats.lossy,
         recall_hash: stats.hash.clone(),
+        command,
+        shown_hash: Some(collapse::sha256_hex(shown.text.as_bytes())),
+        raw_hash: collapse::sha256_hex(raw_stdout.as_bytes()),
+        summary_tail: shown.summary_tail.clone(),
     });
 }
 

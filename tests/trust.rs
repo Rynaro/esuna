@@ -368,7 +368,8 @@ fn run_git(
     let mut cmd = esuna(home.path());
     cmd.args(["git", "status"])
         .current_dir(repo)
-        .env("ESUNA_RECALL_DIR", home.path().join("recall"));
+        .env("ESUNA_RECALL_DIR", home.path().join("recall"))
+        .env("ESUNA_COLLAPSE", "0");
     if let Some(flag) = no_project {
         cmd.env("ESUNA_NO_PROJECT_FILTERS", flag);
     }

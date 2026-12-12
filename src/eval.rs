@@ -83,7 +83,8 @@ pub fn evaluate(
             .find(|filter| filter.pattern.is_match(&call.command));
         let shown = match filter {
             Some(filter) => {
-                let ctx = Ctx::new(&call.command, exit_code);
+                let mut ctx = Ctx::new(&call.command, exit_code);
+                ctx.allow_collapse = false;
                 let out = present(filter, &stdout, &ctx, Some(recall_dir));
                 let err = if filter.filter_stderr {
                     present(filter, &stderr, &ctx, Some(recall_dir))
@@ -92,6 +93,7 @@ pub fn evaluate(
                         text: stderr.clone(),
                         archived: None,
                         pointer: None,
+                        summary_tail: String::new(),
                     }
                 };
                 format!("{}{}", out.text, err.text)

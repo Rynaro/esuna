@@ -1,6 +1,6 @@
 use crate::filters::Filter;
 use crate::hostrules::{self, HostContext, HostVerdict};
-use crate::rewrite::{command_pieces, invocation_argv, rewrite};
+use crate::rewrite::{command_pieces, invocation_argv, rewrite, rewrite_with, RewriteOpts};
 use serde_json::{json, Value};
 
 const CODEX_ALLOW_REASON: &str =
@@ -76,7 +76,10 @@ fn decide(
     if verdict == HostVerdict::Deny {
         return silent(verdict.as_str(), "deny");
     }
-    let Some(rewritten) = rewrite(&command, filters) else {
+    let opts = RewriteOpts {
+        session: payload_session(agent, &payload),
+    };
+    let Some(rewritten) = rewrite_with(&command, filters, &opts) else {
         return silent(verdict.as_str(), "no-rewrite");
     };
     if agent == "codex" && !codex_may_allow(&command, filters, verdict) {
@@ -160,6 +163,25 @@ fn shell_tool(payload: &Value) -> bool {
         None => true,
         Some(name) => matches!(name, "Bash" | "bash" | "shell" | "Shell" | "exec" | "Exec"),
     }
+}
+
+fn payload_session(agent: &str, payload: &Value) -> Option<String> {
+    let raw = match agent {
+        "claude" => json_str(payload, "session_id"),
+        "cursor" => json_str(payload, "conversation_id"),
+        "codex" | "opencode" => {
+            json_str(payload, "session_id").or_else(|| json_str(payload, "conversation_id"))
+        }
+        _ => None,
+    }?;
+    Some(raw.to_string())
+}
+
+fn json_str<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
+    payload
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
 }
 
 fn extract_command(payload: &Value) -> Option<String> {

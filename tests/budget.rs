@@ -134,8 +134,12 @@ fn max_line_len_does_not_truncate_a_reserved_line() {
 
 #[test]
 fn a_failing_body_over_the_cap_keeps_every_error_line() {
-    let budget = effective("compiler", None).expect("compiler budget");
+    let budget = effective("compiler", None, 0).expect("compiler budget");
     assert_eq!(budget.max_lines, Some(400));
+    let loosened = effective("compiler", None, 1).expect("loosened compiler budget");
+    assert_eq!(loosened.max_lines, Some(800));
+    assert_eq!(loosened.head, Some(120));
+    assert_eq!(loosened.tail, Some(160));
     let mut raw = String::new();
     for index in 0..600 {
         raw.push_str(&format!("error: boom {index}\n"));

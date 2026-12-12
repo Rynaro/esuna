@@ -4,15 +4,31 @@ use crate::recall::RecallPolicy;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CollapseMode {
+    #[default]
+    Tail,
+    Marker,
+    Off,
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub recall: RecallPolicy,
+    pub collapse: CollapseMode,
 }
 
 #[derive(Deserialize)]
 struct FileConfig {
     #[serde(default)]
     recall: Option<RecallSection>,
+    #[serde(default)]
+    collapse: Option<CollapseSection>,
+}
+
+#[derive(Deserialize, Default)]
+struct CollapseSection {
+    mode: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -26,17 +42,32 @@ struct RecallSection {
 
 pub fn load() -> Config {
     let mut recall = RecallPolicy::default();
+    let mut collapse = CollapseMode::Tail;
     if let Some(path) = config_path() {
         if let Ok(text) = std::fs::read_to_string(&path) {
             if let Ok(file) = toml::from_str::<FileConfig>(&text) {
                 if let Some(section) = file.recall {
                     overlay_section(&mut recall, &section);
                 }
+                if let Some(section) = file.collapse {
+                    if let Some(mode) = section.mode.as_deref().and_then(parse_mode) {
+                        collapse = mode;
+                    }
+                }
             }
         }
     }
     overlay_env(&mut recall);
-    Config { recall }
+    Config { recall, collapse }
+}
+
+fn parse_mode(value: &str) -> Option<CollapseMode> {
+    match value {
+        "tail" => Some(CollapseMode::Tail),
+        "marker" => Some(CollapseMode::Marker),
+        "off" => Some(CollapseMode::Off),
+        _ => None,
+    }
 }
 
 fn overlay_section(policy: &mut RecallPolicy, section: &RecallSection) {

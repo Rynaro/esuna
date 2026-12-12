@@ -55,24 +55,36 @@ pub fn is_error_class(line: &str) -> bool {
     failure_marker(line) || SECURITY.is_match(line)
 }
 
-pub fn effective(strategy: &str, configured: Option<&Budget>) -> Option<Budget> {
+pub fn effective(strategy: &str, configured: Option<&Budget>, loosen: u8) -> Option<Budget> {
     let base = builtin(strategy);
-    let Some(over) = configured else {
-        return base;
+    let merged = match (base, configured) {
+        (None, None) => return None,
+        (Some(base), None) => base,
+        (None, Some(over)) => over.clone(),
+        (Some(base), Some(over)) => Budget {
+            max_lines: over.max_lines.or(base.max_lines),
+            max_bytes: over.max_bytes.or(base.max_bytes),
+            head: over.head.or(base.head),
+            tail: over.tail.or(base.tail),
+            context: over.context.or(base.context),
+            max_line_len: over.max_line_len.or(base.max_line_len),
+            dedup: over.dedup.or(base.dedup),
+            dedup_min: over.dedup_min.or(base.dedup_min),
+        },
     };
-    let Some(base) = base else {
-        return Some(over.clone());
-    };
-    Some(Budget {
-        max_lines: over.max_lines.or(base.max_lines),
-        max_bytes: over.max_bytes.or(base.max_bytes),
-        head: over.head.or(base.head),
-        tail: over.tail.or(base.tail),
-        context: over.context.or(base.context),
-        max_line_len: over.max_line_len.or(base.max_line_len),
-        dedup: over.dedup.or(base.dedup),
-        dedup_min: over.dedup_min.or(base.dedup_min),
-    })
+    if loosen == 1 {
+        Some(loosen_line_caps(&merged))
+    } else {
+        Some(merged)
+    }
+}
+
+pub(crate) fn loosen_line_caps(budget: &Budget) -> Budget {
+    let mut budget = budget.clone();
+    budget.max_lines = budget.max_lines.map(|value| value.saturating_mul(2));
+    budget.head = budget.head.map(|value| value.saturating_mul(2));
+    budget.tail = budget.tail.map(|value| value.saturating_mul(2));
+    budget
 }
 
 pub fn apply(text: &str, budget: &Budget, exit_code: i32) -> String {

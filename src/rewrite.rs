@@ -7,8 +7,17 @@ struct Segment<'a> {
     pipes: u8,
 }
 
+pub struct RewriteOpts {
+    pub session: Option<String>,
+}
+
 /// `Some` when at least one segment was wrapped. `None` leaves the command untouched.
 pub fn rewrite(command: &str, filters: &[Filter]) -> Option<String> {
+    rewrite_with(command, filters, &RewriteOpts { session: None })
+}
+
+/// `rewrite` plus an optional session prefix on each wrapped segment.
+pub fn rewrite_with(command: &str, filters: &[Filter], opts: &RewriteOpts) -> Option<String> {
     if command.contains("PIPESTATUS") || command.contains("pipestatus") {
         return None;
     }
@@ -16,11 +25,20 @@ pub fn rewrite(command: &str, filters: &[Filter]) -> Option<String> {
     if pipefail_before_a_pipe(&segments) {
         return None;
     }
+    let session = opts
+        .session
+        .as_deref()
+        .and_then(crate::collapse::sanitize_session);
     let mut changed = false;
     let mut out = String::new();
     for segment in segments {
-        if let Some(wrapped) = wrap_segment(segment.text, segment.pipes, segment.op_after, filters)
-        {
+        if let Some(wrapped) = wrap_segment(
+            segment.text,
+            segment.pipes,
+            segment.op_after,
+            filters,
+            session.as_deref(),
+        ) {
             changed = true;
             out.push_str(&wrapped);
         } else {
@@ -222,7 +240,13 @@ fn fd_dup_len(bytes: &[u8], i: usize) -> usize {
     n
 }
 
-fn wrap_segment(segment: &str, pipes: u8, op_after: &str, filters: &[Filter]) -> Option<String> {
+fn wrap_segment(
+    segment: &str,
+    pipes: u8,
+    op_after: &str,
+    filters: &[Filter],
+    session: Option<&str>,
+) -> Option<String> {
     if segment.trim().is_empty() || pipes > 1 {
         return None;
     }
@@ -231,12 +255,32 @@ fn wrap_segment(segment: &str, pipes: u8, op_after: &str, filters: &[Filter]) ->
         if op.starts_with("&&") || op.starts_with("||") {
             return None;
         }
-        return wrap_pipeline(segment, filters);
+        return wrap_pipeline(segment, filters, session);
     }
-    wrap_plain(segment, filters)
+    wrap_plain(segment, filters, session)
 }
 
-fn wrap_plain(segment: &str, filters: &[Filter]) -> Option<String> {
+fn session_prefix(session: Option<&str>) -> String {
+    match session {
+        Some(id) if !id.is_empty() => format!("ESUNA_SESSION={id} "),
+        _ => String::new(),
+    }
+}
+
+/// Keep leading whitespace in place so `&&` stays separated from the next segment.
+fn prefix_session(prefix: &str, session: Option<&str>) -> String {
+    let ws_end = prefix
+        .find(|ch: char| !ch.is_ascii_whitespace())
+        .unwrap_or(prefix.len());
+    format!(
+        "{}{}{}",
+        &prefix[..ws_end],
+        session_prefix(session),
+        &prefix[ws_end..]
+    )
+}
+
+fn wrap_plain(segment: &str, filters: &[Filter], session: Option<&str>) -> Option<String> {
     let at = command_at(segment)?;
     let command = &segment[at..];
     if stream_denied(command) {
@@ -248,10 +292,14 @@ fn wrap_plain(segment: &str, filters: &[Filter]) -> Option<String> {
     {
         return None;
     }
-    Some(format!("{}esuna {}", &segment[..at], command))
+    Some(format!(
+        "{}esuna {}",
+        prefix_session(&segment[..at], session),
+        command
+    ))
 }
 
-fn wrap_pipeline(segment: &str, filters: &[Filter]) -> Option<String> {
+fn wrap_pipeline(segment: &str, filters: &[Filter], session: Option<&str>) -> Option<String> {
     let pipe_at = unquoted_pipe(segment)?;
     let stage = segment[..pipe_at].trim_end();
     let shaper = segment[pipe_at + 1..].trim();
@@ -272,7 +320,7 @@ fn wrap_pipeline(segment: &str, filters: &[Filter]) -> Option<String> {
     }
     Some(format!(
         "{}esuna --then {} {}",
-        &stage[..at],
+        prefix_session(&stage[..at], session),
         posix_single_quote(shaper),
         command
     ))
@@ -683,6 +731,35 @@ mod tests {
         assert_eq!(
             rw("docker logs web && kubectl get pods -w"),
             Some("esuna docker logs web && kubectl get pods -w".into())
+        );
+    }
+
+    #[test]
+    fn session_prefix_is_sanitized_on_each_wrapped_segment() {
+        let filters = builtin_filters();
+        let opts = RewriteOpts {
+            session: Some("fixture-claude".into()),
+        };
+        assert_eq!(
+            rewrite_with("cargo test && git status", &filters, &opts).as_deref(),
+            Some(
+                "ESUNA_SESSION=fixture-claude esuna cargo test && ESUNA_SESSION=fixture-claude esuna git status"
+            )
+        );
+        let hostile = format!("$({} -rf ~)\n\"'", "rm");
+        let opts = RewriteOpts {
+            session: Some(hostile),
+        };
+        assert_eq!(
+            rewrite_with("cargo test", &filters, &opts).as_deref(),
+            Some("ESUNA_SESSION=rm-rf esuna cargo test")
+        );
+        let opts = RewriteOpts {
+            session: Some("$$$".into()),
+        };
+        assert_eq!(
+            rewrite_with("cargo test", &filters, &opts).as_deref(),
+            Some("esuna cargo test")
         );
     }
 }

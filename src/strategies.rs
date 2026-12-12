@@ -22,6 +22,10 @@ pub struct Ctx<'a> {
     pub command: &'a str,
     pub exit_code: i32,
     pub pipe: Option<PipeKind>,
+    /// When false, [`present`] does not consult the collapse index.
+    pub allow_collapse: bool,
+    /// When set, collapse reads this file and does not use the process database path.
+    pub history_db: Option<std::path::PathBuf>,
 }
 
 impl<'a> Ctx<'a> {
@@ -30,6 +34,8 @@ impl<'a> Ctx<'a> {
             command,
             exit_code,
             pipe: None,
+            allow_collapse: true,
+            history_db: None,
         }
     }
 
@@ -38,6 +44,8 @@ impl<'a> Ctx<'a> {
             command,
             exit_code,
             pipe: Some(pipe),
+            allow_collapse: false,
+            history_db: None,
         }
     }
 }
@@ -48,9 +56,17 @@ pub struct Shown {
     /// Set when `ctx.pipe` is present. The body stays free of this line so a
     /// downstream head/tail/grep cannot drop the archive pointer.
     pub pointer: Option<String>,
+    /// Line count and last lines of the filtered body, before a collapse replacement.
+    pub summary_tail: String,
 }
 
 pub fn apply(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> Candidate {
+    if filter.loosen >= 2 {
+        return Candidate {
+            text: strip_ansi(raw),
+            fidelity: Fidelity::Lossless,
+        };
+    }
     if !filter.stages.is_empty() {
         return crate::dsl::run(filter, raw, ctx);
     }
@@ -93,7 +109,7 @@ fn finalize(candidate: Candidate, strategy: &str, filter: &Filter, ctx: &Ctx<'_>
     if budget_suppressed(ctx) {
         return candidate;
     }
-    let Some(limits) = budget::effective(strategy, filter.budget.as_ref()) else {
+    let Some(limits) = budget::effective(strategy, filter.budget.as_ref(), filter.loosen) else {
         return candidate;
     };
     let text = if strategy == "git-diff" {
@@ -117,7 +133,7 @@ fn ansi_then(raw: &str, filter: &Filter, strategy: &str, ctx: &Ctx<'_>, diff: bo
             fidelity: Fidelity::Lossless,
         };
     }
-    let Some(limits) = budget::effective(strategy, filter.budget.as_ref()) else {
+    let Some(limits) = budget::effective(strategy, filter.budget.as_ref(), filter.loosen) else {
         return Candidate {
             text: stripped,
             fidelity: Fidelity::Lossless,
@@ -156,51 +172,46 @@ fn shown_body(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> (String, Fidelity) {
 }
 
 pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Path>) -> Shown {
+    let mut shown = present_filtered(filter, raw, ctx, recall_dir);
+    let summary_tail = crate::collapse::encode_summary(&shown.text);
+    if let Some(text) = crate::collapse::replace(filter.repeat_collapse, raw, ctx, &shown.text) {
+        shown.text = text;
+    }
+    shown.summary_tail = summary_tail;
+    shown
+}
+
+fn present_filtered(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Path>) -> Shown {
     let (body, fidelity) = shown_body(filter, raw, ctx);
     if fidelity == Fidelity::Lossless || body == raw {
-        return Shown {
-            text: body,
-            archived: None,
-            pointer: None,
-        };
+        return pack(body, None, None);
     }
     let Some(dir) = recall_dir else {
-        return Shown {
-            text: raw.to_string(),
-            archived: None,
-            pointer: None,
-        };
+        return pack(raw.to_string(), None, None);
     };
     let Ok(stored) = recall::store_shown(dir, raw, &body, ctx.command, ctx.exit_code) else {
-        return Shown {
-            text: raw.to_string(),
-            archived: None,
-            pointer: None,
-        };
+        return pack(raw.to_string(), None, None);
     };
     if let Some(hash) = recall::archive_hash(&stored.path) {
         let _ = recall::note_origin(dir, &hash, &filter.id);
     }
     let full = recall::pointer(&stored, ctx.exit_code);
     let Some(pointer) = pointer_that_fits(&body, &full, raw) else {
-        return Shown {
-            text: raw.to_string(),
-            archived: None,
-            pointer: None,
-        };
+        return pack(raw.to_string(), None, None);
     };
-    let shown = with_pointer(&body, &pointer);
     if ctx.pipe.is_some() {
-        return Shown {
-            text: body,
-            archived: Some(stored.path),
-            pointer: Some(pointer),
-        };
+        return pack(body, Some(stored.path), Some(pointer));
     }
+    let shown = with_pointer(&body, &pointer);
+    pack(shown, Some(stored.path), None)
+}
+
+fn pack(text: String, archived: Option<std::path::PathBuf>, pointer: Option<String>) -> Shown {
     Shown {
-        text: shown,
-        archived: Some(stored.path),
-        pointer: None,
+        text,
+        archived,
+        pointer,
+        summary_tail: String::new(),
     }
 }
 

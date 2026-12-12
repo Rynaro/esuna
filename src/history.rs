@@ -21,6 +21,10 @@ pub struct RunRecord {
     pub est_shown: usize,
     pub lossy: bool,
     pub recall_hash: Option<String>,
+    pub command: String,
+    pub shown_hash: Option<String>,
+    pub raw_hash: String,
+    pub summary_tail: String,
 }
 
 pub fn record(run: &RunRecord) {
@@ -32,11 +36,13 @@ pub fn record(run: &RunRecord) {
     };
     let class = sanitize_class(&run.cmd_class);
     let ms = i64::try_from(run.elapsed_ms).unwrap_or(i64::MAX);
+    let ts = now_secs();
+    let session = crate::collapse::sanitized_env_session();
     let _ = conn.execute(
-        "INSERT INTO runs (ts, cmd_class, filter_id, exit, ms, raw_bytes, shown_bytes, est_raw, est_shown, lossy, recall_hash, project_hash)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        "INSERT INTO runs (ts, cmd_class, filter_id, exit, ms, raw_bytes, shown_bytes, est_raw, est_shown, lossy, recall_hash, project_hash, session, shown_hash)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
-            now_secs(),
+            ts,
             class,
             run.filter_id,
             run.exit_code,
@@ -48,6 +54,27 @@ pub fn record(run: &RunRecord) {
             i64::from(run.lossy),
             run.recall_hash,
             project_hash(),
+            session,
+            run.shown_hash,
+        ],
+    );
+    let key = crate::collapse::collapse_key(&run.command, ts);
+    let _ = conn.execute(
+        "INSERT INTO last_run (key, ts, shown_hash, raw_hash, exit, summary_tail)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(key) DO UPDATE SET
+           ts = excluded.ts,
+           shown_hash = excluded.shown_hash,
+           raw_hash = excluded.raw_hash,
+           exit = excluded.exit,
+           summary_tail = excluded.summary_tail",
+        params![
+            key,
+            ts,
+            run.shown_hash,
+            run.raw_hash,
+            run.exit_code,
+            run.summary_tail,
         ],
     );
 }
@@ -77,7 +104,7 @@ pub fn clear() -> Result<(), String> {
     else {
         return Ok(());
     };
-    conn.execute_batch("DELETE FROM recalls; DELETE FROM runs;")
+    conn.execute_batch("DELETE FROM recalls; DELETE FROM runs; DELETE FROM last_run;")
         .map_err(|_| "history database is unavailable".to_string())
 }
 
@@ -94,7 +121,10 @@ pub fn prune(older_than: &str) -> Result<usize, String> {
     let recalls = conn
         .execute("DELETE FROM recalls WHERE ts < ?1", params![cutoff])
         .map_err(|_| "history database is unavailable".to_string())?;
-    Ok(runs + recalls)
+    let last = conn
+        .execute("DELETE FROM last_run WHERE ts < ?1", params![cutoff])
+        .map_err(|_| "history database is unavailable".to_string())?;
+    Ok(runs + recalls + last)
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -467,14 +497,14 @@ fn cutoff_before(window: &str) -> Result<i64, String> {
     Ok(now_secs().saturating_sub(i64::try_from(seconds).unwrap_or(i64::MAX)))
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|dur| i64::try_from(dur.as_secs()).unwrap_or(i64::MAX))
         .unwrap_or(0)
 }
 
-fn project_hash() -> String {
+pub(crate) fn project_hash() -> String {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let canon = cwd.canonicalize().unwrap_or(cwd);
     let bytes = canon.to_string_lossy();

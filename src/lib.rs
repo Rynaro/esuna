@@ -3,6 +3,8 @@
 
 mod ansi;
 pub mod budget;
+mod calibrate;
+mod cmd_calibrate;
 mod cmd_discover;
 mod cmd_eval_suite;
 mod cmd_filters;
@@ -12,6 +14,7 @@ mod cmd_init;
 mod cmd_learn;
 mod cmd_query;
 mod cmd_trust;
+mod collapse;
 mod config;
 mod db;
 mod discover;
@@ -79,6 +82,8 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
         "learn" => cmd_learn::cmd_learn(&args[1..]),
         "query" => cmd_query::cmd_query(&args[1..]),
         "history" => cmd_history::cmd_history(&args[1..]),
+        "calibrate" => cmd_calibrate::cmd_calibrate(&args[1..]),
+        "doctor" => cmd_calibrate::cmd_doctor(&args[1..]),
         "--then" => Ok(cmd_then(&args[1..])),
         other if other.starts_with('-') => Err(format!("unknown flag {other}")),
         _ => Ok(execute(
@@ -462,6 +467,10 @@ esuna {version} — filter agent command output
   esuna learn <class>            draft an untrusted .esuna filter
   esuna history clear            delete history rows
   esuna history prune --older-than 90d
+  esuna calibrate [--since 30d] [--min-runs 20] [--threshold 0.15]
+                                 dry-run; --apply writes calibration; --reset deletes it
+                                 --json
+  esuna doctor                   binary, hooks, trust, database, recall, calibration
 
 ESUNA_DISABLED=1 on a command skips wrapping.
 ESUNA_RECALL_DIR sets the archive directory.

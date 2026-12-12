@@ -149,12 +149,9 @@ fn rg_strips_color_and_keeps_every_match() {
 fn lossy_output_points_at_the_original_bytes() {
     let (raw, exit_code) = split_exit(include_str!("fixtures/cargo-test-fail.txt"));
     let dir = tempfile::tempdir().unwrap();
-    let shown = present(
-        &filter("cargo-test"),
-        &raw,
-        &Ctx::new("cargo test", exit_code),
-        Some(dir.path()),
-    );
+    let mut ctx = Ctx::new("cargo test", exit_code);
+    ctx.history_db = Some(dir.path().join("esuna.db"));
+    let shown = present(&filter("cargo-test"), &raw, &ctx, Some(dir.path()));
     let pointer = shown
         .text
         .lines()

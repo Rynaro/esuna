@@ -56,7 +56,22 @@ fn differs_only_in_command(input: &serde_json::Value, output: &serde_json::Value
         if key == "command" {
             assert_ne!(got, value);
             let command = got.as_str().unwrap();
-            assert!(command.starts_with("esuna "), "{command}");
+            let body = match command.split_once(' ') {
+                Some((prefix, rest)) if prefix.starts_with("ESUNA_SESSION=") => {
+                    let id = prefix.trim_start_matches("ESUNA_SESSION=");
+                    assert!(
+                        !id.is_empty()
+                            && id.len() <= 64
+                            && id
+                                .chars()
+                                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'),
+                        "{command}"
+                    );
+                    rest
+                }
+                _ => command,
+            };
+            assert!(body.starts_with("esuna "), "{command}");
         } else {
             assert_eq!(got, value, "{key}");
         }
@@ -76,12 +91,20 @@ fn hook_output_changes_only_the_command_field() {
         &claude_in["tool_input"],
         &claude["hookSpecificOutput"]["updatedInput"],
     );
+    assert_eq!(
+        claude["hookSpecificOutput"]["updatedInput"]["command"],
+        "ESUNA_SESSION=fixture-claude esuna cargo test"
+    );
 
     let cursor_in: serde_json::Value = serde_json::from_str(&fixture("cursor-shell.json")).unwrap();
     let cursor = hook("cursor", &fixture("cursor-shell.json"), home.path());
     assert_eq!(cursor["permission"], "ask");
     assert_ne!(cursor["permission"], "allow");
     differs_only_in_command(&cursor_in["tool_input"], &cursor["updated_input"]);
+    assert_eq!(
+        cursor["updated_input"]["command"],
+        "ESUNA_SESSION=fixture-cursor esuna git status"
+    );
 
     let codex_in: serde_json::Value = serde_json::from_str(&fixture("codex-diff.json")).unwrap();
     let codex = hook("codex", &fixture("codex-diff.json"), home.path());
@@ -90,8 +113,52 @@ fn hook_output_changes_only_the_command_field() {
         &codex_in["tool_input"],
         &codex["hookSpecificOutput"]["updatedInput"],
     );
+    assert_eq!(
+        codex["hookSpecificOutput"]["updatedInput"]["command"],
+        "esuna git diff"
+    );
 
     let open_in = serde_json::json!({"command": "rg pattern src"});
     let open = hook("opencode", &open_in.to_string(), home.path());
     differs_only_in_command(&open_in, &open);
+    assert_eq!(open["command"], "esuna rg pattern src");
+}
+
+#[test]
+fn hostile_session_ids_leave_only_safe_characters() {
+    let home = tempfile::tempdir().unwrap();
+    let hostile = format!("$({} -rf ~)\n\"'", "rm");
+    let claude = hook(
+        "claude",
+        &serde_json::json!({
+            "tool_name": "Bash",
+            "session_id": hostile,
+            "tool_input": {"command": "cargo test", "description": "suite"}
+        })
+        .to_string(),
+        home.path(),
+    );
+    assert_eq!(
+        claude["hookSpecificOutput"]["updatedInput"]["command"],
+        "ESUNA_SESSION=rm-rf esuna cargo test"
+    );
+    assert_eq!(
+        claude["hookSpecificOutput"]["updatedInput"]["description"],
+        "suite"
+    );
+
+    let codex = hook(
+        "codex",
+        &serde_json::json!({
+            "tool_name": "Bash",
+            "conversation_id": "codex-conv",
+            "tool_input": {"command": "git diff"}
+        })
+        .to_string(),
+        home.path(),
+    );
+    assert_eq!(
+        codex["hookSpecificOutput"]["updatedInput"]["command"],
+        "ESUNA_SESSION=codex-conv esuna git diff"
+    );
 }

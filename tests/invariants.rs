@@ -83,10 +83,15 @@ fn every_manifest_row_is_deterministic_never_worse_and_faithful() {
             .find(|item| item.id == row.filter)
             .unwrap_or_else(|| panic!("missing filter {}", row.filter));
         let (raw, exit_code) = fixture_text(&row.file);
-        let ctx = Ctx::new(&row.command, exit_code);
+        let mut ctx = Ctx::new(&row.command, exit_code);
+        ctx.history_db = Some(dir.path().join("esuna.db"));
         let first = present(filter, &raw, &ctx, Some(dir.path()));
         let second = present(filter, &raw, &ctx, Some(dir.path()));
-        assert_eq!(first.text, second.text, "{}", row.file);
+        assert_eq!(
+            first.text, second.text,
+            "{}: identical raw bytes and identical local state",
+            row.file
+        );
         assert!(
             estimate_tokens(&first.text) <= estimate_tokens(&raw),
             "{} shown {} raw {}",
