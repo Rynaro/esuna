@@ -88,6 +88,15 @@ pub(crate) fn loosen_line_caps(budget: &Budget) -> Budget {
 }
 
 pub fn apply(text: &str, budget: &Budget, exit_code: i32) -> String {
+    apply_with_fit(text, budget, exit_code, false)
+}
+
+/// For built-in search, head and tail are fallback selections when the listing exceeds a cap.
+pub(crate) fn apply_search(text: &str, budget: &Budget, exit_code: i32) -> String {
+    apply_with_fit(text, budget, exit_code, true)
+}
+
+fn apply_with_fit(text: &str, budget: &Budget, exit_code: i32, keep_all_if_fit: bool) -> String {
     if text.is_empty() {
         return String::new();
     }
@@ -96,10 +105,29 @@ pub fn apply(text: &str, budget: &Budget, exit_code: i32) -> String {
         return text.to_string();
     }
     let reserved = reserved_mask(&parts.lines, exit_code);
-    let keep = select(&parts.lines, &reserved, budget, exit_code);
+    let keep = if keep_all_if_fit && all_lines_fit(&parts.lines, &reserved, budget) {
+        vec![true; parts.lines.len()]
+    } else {
+        select(&parts.lines, &reserved, budget, exit_code)
+    };
     let mut slots = slots_from(&parts.lines, &keep, &reserved, budget);
     dedup_slots(&mut slots, &reserved, budget);
     assemble(&parts, &slots, text, " lines omitted")
+}
+
+fn all_lines_fit(lines: &[&str], reserved: &[bool], budget: &Budget) -> bool {
+    if unlimited(budget.max_lines).is_some_and(|cap| lines.len() > cap) {
+        return false;
+    }
+    !unlimited(budget.max_bytes).is_some_and(|cap| {
+        lines
+            .iter()
+            .zip(reserved)
+            .filter(|(_, reserved)| !**reserved)
+            .map(|(line, _)| line.len())
+            .sum::<usize>()
+            > cap
+    })
 }
 
 /// Hunk-aware diff budget. File and hunk headers stay. At most 150 changed
@@ -113,11 +141,7 @@ pub fn apply_diff(text: &str, budget: &Budget, exit_code: i32) -> String {
     if parts.lines.is_empty() {
         return text.to_string();
     }
-    let total_cap = match budget.max_lines {
-        None => DIFF_TOTAL_DEFAULT,
-        Some(0) => usize::MAX,
-        Some(value) => value as usize,
-    };
+    let total_cap = diff_total_cap(budget);
     let context_n = budget.context.unwrap_or(1) as usize;
     if under_diff_caps(&parts.lines, total_cap) {
         return text.to_string();
@@ -139,6 +163,14 @@ pub fn apply_diff(text: &str, budget: &Budget, exit_code: i32) -> String {
             Some(index) => optional[index] = false,
             None => return rendered,
         }
+    }
+}
+
+pub(crate) fn diff_total_cap(budget: &Budget) -> usize {
+    match budget.max_lines {
+        None => DIFF_TOTAL_DEFAULT,
+        Some(0) => usize::MAX,
+        Some(value) => value as usize,
     }
 }
 
@@ -387,7 +419,7 @@ fn nearest_reserved(index: usize, reserved: &[bool]) -> usize {
         .unwrap_or(usize::MAX)
 }
 
-fn under_diff_caps(lines: &[&str], total_cap: usize) -> bool {
+pub(crate) fn under_diff_caps(lines: &[&str], total_cap: usize) -> bool {
     lines.len() <= total_cap
         && changed_per_file(lines)
             .iter()
@@ -642,13 +674,13 @@ fn slot_text(slot: &Slot) -> Option<&str> {
     }
 }
 
-struct Parts<'a> {
-    lines: Vec<&'a str>,
-    sep: &'a str,
-    trailing: bool,
+pub(crate) struct Parts<'a> {
+    pub lines: Vec<&'a str>,
+    pub sep: &'a str,
+    pub trailing: bool,
 }
 
-fn split(text: &str) -> Parts<'_> {
+pub(crate) fn split(text: &str) -> Parts<'_> {
     let sep: &str = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let trailing = text.ends_with(sep);
     let mut lines: Vec<&str> = text.split(sep).collect();

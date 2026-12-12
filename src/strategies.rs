@@ -1,8 +1,13 @@
 use crate::ansi::strip_ansi;
 use crate::budget;
+use crate::cargo_summary;
+use crate::dsl::Stage;
+use crate::exact_runs;
 use crate::filters::Filter;
 use crate::guard::never_worse;
 use crate::recall;
+use crate::tokens::{estimate_token_len, estimate_tokens};
+use std::borrow::Cow;
 use std::path::Path;
 
 pub use crate::pipe::PipeKind;
@@ -68,14 +73,57 @@ pub fn apply(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> Candidate {
         };
     }
     if !filter.stages.is_empty() {
-        return crate::dsl::run(filter, raw, ctx);
+        return run_stages(filter, raw, ctx);
     }
     apply_named(filter, &filter.strategy, raw, ctx)
 }
 
+fn run_stages(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> Candidate {
+    let stripped = || {
+        if raw.as_bytes().contains(&0x1b) {
+            Cow::Owned(strip_ansi(raw))
+        } else {
+            Cow::Borrowed(raw)
+        }
+    };
+    let compacted = if ctx.exit_code != 0 || ctx.pipe.is_some() || filter.loosen != 0 {
+        None
+    } else if filter.is_registered_builtin("filters/cat.toml", "cat") {
+        match filter.stages.as_slice() {
+            [Stage::StripAnsi, Stage::Budget {
+                limits,
+                min_lines: Some(min),
+            }] => exact_runs::file(&stripped(), limits, *min as usize),
+            _ => None,
+        }
+    } else if filter.is_registered_builtin("filters/git-diff.toml", "git-diff")
+        && exact_runs::plain_patch_command(ctx.command)
+    {
+        budget::effective("git-diff", filter.budget.as_ref(), filter.loosen)
+            .and_then(|limits| exact_runs::diff(&stripped(), &limits))
+    } else {
+        None
+    };
+    prefer_compact(crate::dsl::run(filter, raw, ctx), compacted)
+}
+
+fn prefer_compact(current: Candidate, compacted: Option<String>) -> Candidate {
+    // Replacing the existing preview should save at least 20% of its body.
+    if let Some(text) = compacted.filter(|text| {
+        let current_tokens = estimate_tokens(&current.text);
+        estimate_tokens(text) <= current_tokens - current_tokens.div_ceil(5)
+    }) {
+        return Candidate {
+            text,
+            fidelity: Fidelity::Lossy,
+        };
+    }
+    current
+}
+
 pub(crate) fn apply_named(filter: &Filter, strategy: &str, raw: &str, ctx: &Ctx<'_>) -> Candidate {
     match strategy {
-        "rust-test" => drop_lines(raw, rust_noise, filter, strategy, ctx),
+        "rust-test" => rust_test(raw, filter, strategy, ctx),
         "go-test" => drop_lines(raw, go_noise, filter, strategy, ctx),
         "pytest" => drop_lines(raw, pytest_noise, filter, strategy, ctx),
         "node-test" => drop_lines(raw, node_noise, filter, strategy, ctx),
@@ -141,6 +189,8 @@ fn ansi_then(raw: &str, filter: &Filter, strategy: &str, ctx: &Ctx<'_>, diff: bo
     };
     let text = if diff {
         budget::apply_diff(&stripped, &limits, ctx.exit_code)
+    } else if filter.is_builtin_grep() {
+        budget::apply_search(&stripped, &limits, ctx.exit_code)
     } else {
         budget::apply(&stripped, &limits, ctx.exit_code)
     };
@@ -183,27 +233,54 @@ pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Pa
 
 fn present_filtered(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Path>) -> Shown {
     let (body, fidelity) = shown_body(filter, raw, ctx);
-    if fidelity == Fidelity::Lossless || body == raw {
+    if fidelity == Fidelity::Lossless {
         return pack(body, None, None);
     }
-    let Some(dir) = recall_dir else {
-        return pack(raw.to_string(), None, None);
+    let protect_search = filter.is_builtin_grep();
+    let lossless = if protect_search && raw.as_bytes().contains(&0x1b) {
+        Cow::Owned(strip_ansi(raw))
+    } else {
+        Cow::Borrowed(raw)
     };
-    let Ok(stored) = recall::store_shown(dir, raw, &body, ctx.command, ctx.exit_code) else {
-        return pack(raw.to_string(), None, None);
+    if body == raw {
+        return pack(lossless.into_owned(), None, None);
+    }
+    let baseline = estimate_tokens(&lossless);
+    let limit = if protect_search {
+        search_token_limit(baseline)
+    } else {
+        Some(baseline)
+    };
+    let (Some(dir), Some(limit)) = (recall_dir, limit) else {
+        return pack(lossless.into_owned(), None, None);
+    };
+    if protect_search && estimate_tokens(&body) > limit {
+        return pack(lossless.into_owned(), None, None);
+    }
+    let Ok(stored) = recall::store_shown(dir, raw, &body, ctx.command, ctx.exit_code, |receipt| {
+        !protect_search || pointer_cost(&body, &recall::pointer(receipt, ctx.exit_code)) <= limit
+    }) else {
+        return pack(lossless.into_owned(), None, None);
     };
     if let Some(hash) = recall::archive_hash(&stored.path) {
         let _ = recall::note_origin(dir, &hash, &filter.id);
     }
     let full = recall::pointer(&stored, ctx.exit_code);
-    let Some(pointer) = pointer_that_fits(&body, &full, raw) else {
-        return pack(raw.to_string(), None, None);
+    let Some(pointer) = pointer_that_fits(&body, &full, limit) else {
+        return pack(lossless.into_owned(), None, None);
     };
     if ctx.pipe.is_some() {
         return pack(body, Some(stored.path), Some(pointer));
     }
     let shown = with_pointer(&body, &pointer);
     pack(shown, Some(stored.path), None)
+}
+
+fn search_token_limit(lossless_tokens: usize) -> Option<usize> {
+    const MIN_SAVED_TOKENS: usize = 250;
+    // Losing search matches must save at least 20% after adding the recall pointer.
+    let required_savings = MIN_SAVED_TOKENS.max(lossless_tokens.div_ceil(5));
+    lossless_tokens.checked_sub(required_savings)
 }
 
 fn pack(text: String, archived: Option<std::path::PathBuf>, pointer: Option<String>) -> Shown {
@@ -218,18 +295,21 @@ fn pack(text: String, archived: Option<std::path::PathBuf>, pointer: Option<Stri
 /// Append `pointer`, which may include the query hint on a second line.
 /// Callers count that extra line and may pass the raw line alone when the
 /// hint would cost more than the shrink.
-fn pointer_that_fits(body: &str, pointer: &str, raw: &str) -> Option<String> {
-    let full = with_pointer(body, pointer);
-    if crate::tokens::estimate_tokens(&full) <= crate::tokens::estimate_tokens(raw) {
+fn pointer_that_fits(body: &str, pointer: &str, limit: usize) -> Option<String> {
+    if pointer_cost(body, pointer) <= limit {
         return Some(pointer.to_string());
     }
     if let Some((head, _)) = pointer.split_once('\n') {
-        let trimmed = with_pointer(body, head);
-        if crate::tokens::estimate_tokens(&trimmed) <= crate::tokens::estimate_tokens(raw) {
+        if pointer_cost(body, head) <= limit {
             return Some(head.to_string());
         }
     }
     None
+}
+
+fn pointer_cost(body: &str, pointer: &str) -> usize {
+    let separator = usize::from(!body.is_empty() && !body.ends_with('\n'));
+    estimate_token_len(body.len() + separator + pointer.len() + 1)
 }
 
 fn with_pointer(body: &str, pointer: &str) -> String {
@@ -251,6 +331,23 @@ fn drop_lines(
 ) -> Candidate {
     let kept: Vec<&str> = raw.lines().filter(|line| !noise(line)).collect();
     finish(raw, kept, filter, strategy, ctx)
+}
+
+fn rust_test(raw: &str, filter: &Filter, strategy: &str, ctx: &Ctx<'_>) -> Candidate {
+    let kept: Vec<&str> = raw.lines().filter(|line| !rust_noise(line)).collect();
+    let compacted = if ctx.exit_code == 0
+        && ctx.pipe.is_none()
+        && filter.loosen == 0
+        && filter.is_registered_builtin("filters/cargo-test.toml", "cargo-test")
+        && cargo_summary::permits_summary(ctx.command)
+    {
+        let cap = budget::effective(strategy, filter.budget.as_ref(), filter.loosen)
+            .and_then(|limits| limits.max_lines);
+        cargo_summary::compact(raw, &collapse(kept.clone()), cap)
+    } else {
+        None
+    };
+    prefer_compact(finish(raw, kept, filter, strategy, ctx), compacted)
 }
 
 fn finish(raw: &str, kept: Vec<&str>, filter: &Filter, strategy: &str, ctx: &Ctx<'_>) -> Candidate {
@@ -512,4 +609,39 @@ fn lines_mode(raw: &str, filter: &Filter, strategy: &str, ctx: &Ctx<'_>) -> Cand
         })
         .collect();
     finish(raw, kept, filter, strategy, ctx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_requires_both_minimum_savings() {
+        assert_eq!(search_token_limit(249), None);
+        assert_eq!(search_token_limit(1000), Some(750));
+        assert_eq!(search_token_limit(1250), Some(1000));
+        assert_eq!(search_token_limit(2001), Some(1600));
+    }
+
+    #[test]
+    fn search_savings_include_the_pointer_and_query_hint() {
+        let pointer = "raw: archive\nquery: esuna query archive";
+        let head = "raw: archive";
+        let body = "result\nlast result";
+        let full_cost = estimate_tokens(&with_pointer(body, pointer));
+        let bare_cost = estimate_tokens(&with_pointer(body, head));
+        assert_eq!(
+            pointer_that_fits(body, pointer, full_cost).as_deref(),
+            Some(pointer)
+        );
+        assert_eq!(
+            pointer_that_fits(body, pointer, full_cost - 1).as_deref(),
+            Some(head)
+        );
+        assert_eq!(
+            pointer_that_fits(body, pointer, bare_cost).as_deref(),
+            Some(head)
+        );
+        assert_eq!(pointer_that_fits(body, pointer, bare_cost - 1), None);
+    }
 }

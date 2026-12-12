@@ -1,6 +1,6 @@
 use esuna::budget::{apply, effective, Budget, DedupMode};
 use esuna::eval::split_exit;
-use esuna::{builtin_filters, present, render_body, Ctx};
+use esuna::{builtin_filters, estimate_tokens, present, render_body, Ctx};
 
 fn filter(id: &str) -> esuna::Filter {
     builtin_filters()
@@ -196,6 +196,119 @@ fn small_diff_and_grep_fixtures_stay_byte_identical() {
     );
 }
 
+fn short_grep_listing(count: usize) -> String {
+    (1..=count)
+        .map(|row| {
+            format!(
+                "a.rs:{row}:{}\n",
+                if row == 130 { "target" } else { "match" }
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn default_grep_preserves_every_match_at_or_under_the_line_cap() {
+    let filter = filter("grep");
+    let ctx = Ctx::new("rg -n match", 0);
+    for count in [180, 200] {
+        let raw = short_grep_listing(count);
+        assert_eq!(render_body(&filter, &raw, &ctx), raw);
+    }
+}
+
+#[test]
+fn default_grep_skips_marginal_trimming_and_keeps_ansi_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let raw = short_grep_listing(201);
+    // Removing color alone saves more than the minimum, but it is lossless.
+    let colored = raw.replace("match", "\x1b[1;38;5;228mmatch\x1b[0m");
+    let filter = filter("grep");
+    let ctx = Ctx::new("rg -n match", 0);
+    assert!(render_body(&filter, &raw, &ctx).contains("[41 lines omitted]"));
+    let shown = present(&filter, &colored, &ctx, Some(dir.path()));
+    assert!(shown.text.contains("a.rs:130:target"));
+    assert_eq!(shown.text, raw);
+    assert!(shown.archived.is_none());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn default_grep_does_not_archive_when_a_pointer_would_erase_the_required_savings() {
+    let dir = tempfile::tempdir().unwrap();
+    let payload = "m".repeat(38);
+    let raw: String = (1..=201)
+        .map(|row| format!("a.rs:{row:03}:{payload}\n"))
+        .collect();
+    let filter = filter("grep");
+    let ctx = Ctx::new("rg -n match", 0);
+    let body = render_body(&filter, &raw, &ctx);
+    assert!(body.contains("[41 lines omitted]"));
+    let baseline = estimate_tokens(&raw);
+    let saving = baseline - estimate_tokens(&body);
+    assert!(saving >= 250 && saving >= baseline.div_ceil(5));
+
+    let shown = present(&filter, &raw, &ctx, Some(dir.path()));
+    assert_eq!(shown.text, raw);
+    assert!(shown.archived.is_none());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn default_grep_obeys_the_active_caps_and_preserves_reserved_lines() {
+    let mut filter = filter("grep");
+    let ctx = Ctx::new("rg -n match", 0);
+    filter.loosen = 1;
+    let raw = short_grep_listing(350);
+    assert_eq!(render_body(&filter, &raw, &ctx), raw);
+
+    let limits = filter.budget.as_mut().unwrap();
+    limits.max_bytes = Some(5);
+    let reserved = format!("error: {}\n", "e".repeat(400));
+    let raw = format!("abcd\n{}\n{reserved}", "b".repeat(50));
+    let text = render_body(&filter, &raw, &ctx);
+    assert_eq!(text, format!("abcd\n… [1 lines omitted]\n{reserved}"));
+}
+
+#[test]
+fn default_grep_still_applies_the_per_line_cap_and_dedup_under_the_line_cap() {
+    let filter = filter("grep");
+    let ctx = Ctx::new("rg -n match", 0);
+    let long = "a".repeat(400);
+    let raw = format!("{long}\n{}", "other match\n".repeat(3));
+    let text = render_body(&filter, &raw, &ctx);
+    assert_eq!(
+        text,
+        format!("{}…[+100 chars]\nother match  (×3)\n", "a".repeat(300))
+    );
+}
+
+#[test]
+fn a_custom_grep_filter_preserves_its_explicit_head_and_tail_budget() {
+    let filter = esuna::parse_filter(
+        r#"
+schema_version = 1
+id = "grep"
+description = "Use explicit head and tail"
+match = '^rg\b'
+strategy = "grep"
+tool = "rg"
+[budget]
+max_lines = 200
+head = 3
+tail = 2
+"#,
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // Choose a tiny enough raw input for the custom output to miss the default
+    // savings floor, while leaving enough space for its recall pointer.
+    let raw = short_grep_listing(70);
+    let shown = present(&filter, &raw, &Ctx::new("rg -n match", 0), Some(dir.path()));
+    assert!(shown.text.contains("[65 lines omitted]"));
+    assert!(shown.archived.is_some());
+}
+
 #[test]
 fn a_large_grep_listing_keeps_head_tail_and_a_pointer() {
     let (raw, exit_code) = split_exit(include_str!("fixtures/grep-large.txt"));
@@ -238,6 +351,8 @@ fn a_large_grep_listing_keeps_head_tail_and_a_pointer() {
         pointer.contains(&format!("lines={}", raw.lines().count())),
         "{pointer}"
     );
+    let archived = esuna::read_archive(&shown.archived.expect("archive")).unwrap();
+    assert_eq!(archived, raw.as_bytes());
 }
 
 #[test]

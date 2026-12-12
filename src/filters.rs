@@ -7,6 +7,8 @@ use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+const GREP_FILTER_SOURCE: &str = "filters/grep.toml";
+
 pub struct Filter {
     pub id: String,
     pub pattern: Regex,
@@ -57,6 +59,15 @@ fn stage_is_pipe_safe(stage: &Stage) -> bool {
 }
 
 impl Filter {
+    pub(crate) fn is_registered_builtin(&self, source: &str, id: &str) -> bool {
+        // Standalone parsing also assigns Origin::Builtin, without a registered source.
+        self.origin == Origin::Builtin && self.source == source && self.id == id
+    }
+
+    pub(crate) fn is_builtin_grep(&self) -> bool {
+        self.is_registered_builtin(GREP_FILTER_SOURCE, "grep") && self.strategy == "grep"
+    }
+
     /// Stages that only strip ANSI (or a `lines` filter that drops nothing) may
     /// feed `grep`. Unknown and lossy strategies return false: a dropped line
     /// would make `grep` miss a match the shell would have found.
@@ -420,7 +431,7 @@ const BUILTIN_SOURCES: &[(&str, &str)] = &[
         include_str!("../filters/git-diff.toml"),
     ),
     ("filters/pkg.toml", include_str!("../filters/pkg.toml")),
-    ("filters/grep.toml", include_str!("../filters/grep.toml")),
+    (GREP_FILTER_SOURCE, include_str!("../filters/grep.toml")),
     // --- 7c ---
     ("filters/rspec.toml", include_str!("../filters/rspec.toml")),
     (

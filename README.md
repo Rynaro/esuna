@@ -5,10 +5,10 @@
 <p align="center">Keep useful command output. Skip the repetition.</p>
 
 <p align="center">
-  <img src="assets/output-comparison.svg" alt="Local replay estimated tokens before and after filtering. Code search 36,946 to 1,145. Git diff 11,996 to 1,872. Terraform plan 4,076 to 1,149. Failed Cargo test and diff 231 to 179." width="100%">
+  <img src="assets/output-comparison.svg" alt="Use fewer tokens. Keep accuracy. Four local command replays show estimated tokens before and after filtering. Across 14 scenarios, estimated output tokens fell from 131,440 to 12,827, 90.2% fewer. A separate two-task pilot recorded 12/12 correct fields with and without Esuna and session tokens of 27,368 raw versus 27,339 with Esuna." width="100%">
 </p>
 
-Four local replays estimate output tokens with `ceil(bytes / 4)`, including recall lines. This is not a provider bill.
+Across [14 local replay scenarios](evals/README.md#reproducing-replay-aggregates), estimated output tokens fell **90.2%** from 131,440 to 12,827, including recall pointers and hints. The median byte reduction was **41.9%**, with large generated inputs driving the total. A [separate two-task pilot](evals/README.md#small-accuracy-pilot) recorded 12/12 correct fields with and without Esuna. The chart estimates tokens with `ceil(bytes / 4)`. This is not a provider bill.
 
 Put `esuna` in front of a command you already use.
 

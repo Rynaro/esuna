@@ -72,16 +72,18 @@ pub fn store(dir: &Path, raw: &str) -> Result<Recall, String> {
 }
 
 pub fn store_with(dir: &Path, raw: &str, policy: &RecallPolicy) -> Result<Recall, String> {
-    store_inner(dir, raw, policy, None)
+    store_inner(dir, raw, policy, None, |_| true)
 }
 
 /// Store `raw`, then index the redacted text when it is large or `shown` omitted lines.
+/// Check `should_store` with the bare pointer metadata before writing either one.
 pub(crate) fn store_shown(
     dir: &Path,
     raw: &str,
     shown: &str,
     command: &str,
     exit_code: i32,
+    should_store: impl FnOnce(&Recall) -> bool,
 ) -> Result<Recall, String> {
     store_inner(
         dir,
@@ -92,6 +94,7 @@ pub(crate) fn store_shown(
             command,
             exit_code,
         }),
+        should_store,
     )
 }
 
@@ -106,6 +109,7 @@ fn store_inner(
     raw: &str,
     policy: &RecallPolicy,
     shown: Option<ShownIndex<'_>>,
+    should_store: impl FnOnce(&Recall) -> bool,
 ) -> Result<Recall, String> {
     let (stored_text, redacted) = if policy.redact {
         redact::redact(raw)
@@ -119,30 +123,39 @@ fn store_inner(
             policy.max_entry_bytes
         ));
     }
-    fs::create_dir_all(dir).map_err(|err| err.to_string())?;
     let hash = sha256_hex(stored_text.as_bytes());
     let name = if policy.compress {
         format!("{hash}.raw.gz")
     } else {
         format!("{hash}.raw")
     };
-    let path = dir.join(name);
+    let mut receipt = Recall {
+        path: dir.join(name),
+        bytes: raw.len(),
+        lines: raw.lines().count(),
+        redacted,
+        indexed: false,
+    };
+    if !should_store(&receipt) {
+        return Err("recall pointer exceeds the display budget".into());
+    }
+    fs::create_dir_all(dir).map_err(|err| err.to_string())?;
+    let path = &receipt.path;
     if !path.exists() {
         let tmp = dir.join(format!(".{hash}.tmp"));
-        if let Err(err) = write_atomic(&tmp, &path, &stored_text, policy.compress) {
+        if let Err(err) = write_atomic(&tmp, path, &stored_text, policy.compress) {
             let _ = fs::remove_file(&tmp);
             return Err(err);
         }
     }
     if prune_due(dir) {
-        let _ = prune_keeping(dir, policy, Some(&path));
+        let _ = prune_keeping(dir, policy, Some(path));
     }
     let omitted = shown
         .as_ref()
         .is_some_and(|item| omitted_lines(raw, item.shown));
     let large = stored_text.len() >= crate::overflow::OVERFLOW_MIN_BYTES
         || raw.len() >= crate::overflow::OVERFLOW_MIN_BYTES;
-    let mut indexed = false;
     if large || omitted {
         let (command_class, exit) = match shown.as_ref() {
             Some(item) => (
@@ -159,15 +172,9 @@ fn store_inner(
                 exit,
             },
         );
-        indexed = wrote.is_ok() || crate::overflow::is_indexed(&hash);
+        receipt.indexed = wrote.is_ok() || crate::overflow::is_indexed(&hash);
     }
-    Ok(Recall {
-        path,
-        bytes: raw.len(),
-        lines: raw.lines().count(),
-        redacted,
-        indexed,
-    })
+    Ok(receipt)
 }
 
 fn omitted_lines(raw: &str, shown: &str) -> bool {

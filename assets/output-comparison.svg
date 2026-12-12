@@ -1,64 +1,99 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="282" viewBox="0 0 760 282" role="img" aria-labelledby="chart-title chart-description">
-  <title id="chart-title">Estimated tokens before and after filtering</title>
-  <desc id="chart-description">Estimated tokens before and after filtering four local session replays. Code search goes from 36,946 to 1,145 (96.9% fewer). A large Git diff goes from 11,996 to 1,872 (84.4% fewer). A Terraform plan goes from 4,076 to 1,149 (71.8% fewer). A failed Cargo test and a Git diff together go from 231 to 179 (22.5% fewer). Filtered counts include recall lines.</desc>
-  <!-- Replayed grep-flood, git-diff-large, terraform-plan-large, and cargo-failure
-       with esuna eval evals/sessions/SCENARIO.json and default filters.
-       Set ESUNA_RECALL_DIR to a 23-byte absolute directory so the eval
-       subdirectory has 28 bytes. Use a fresh writable ESUNA_DATA_DIR.
-       Each bar has a 204-unit track and is scaled by (raw - filtered) / raw. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="518" viewBox="0 0 760 518" role="img" aria-labelledby="chart-title chart-description">
+  <title id="chart-title">Use fewer tokens. Keep accuracy.</title>
+  <desc id="chart-description">Across 14 local replay scenarios and 53 commands, estimated output tokens fell from 131,440 raw to 12,827 with Esuna (90.2% fewer), including recall pointers and hints. In a separate two-task agent pilot, both raw and Esuna runs scored 12 out of 12 correct fields. Session tokens fell from 27,368 to 27,339 (0.11% fewer). The pilot ran once per task and condition with GPT-6 Luna low on 12 December 2026. It did not measure accuracy on the large replays. Four replay examples show estimated tokens before and after filtering: large Git diff, 11,996 to 210 (98.2% fewer); code search, 36,946 to 1,145 (96.9% fewer); Terraform plan, 4,076 to 1,149 (71.8% fewer); failed Cargo test plus Git diff, 231 to 179 (22.5% fewer).</desc>
 
-  <rect x="0.5" y="0.5" width="759" height="281" rx="14" fill="#F5FBFA" stroke="#CDDFDC"/>
+  <defs>
+    <clipPath id="frame">
+      <rect x="0.5" y="0.5" width="759" height="517" rx="18"/>
+    </clipPath>
+  </defs>
 
-  <g font-family="Arial, Helvetica, sans-serif" fill="#1A2D38">
-    <text x="28" y="42" font-size="27" font-weight="700">Estimated tokens before and after filtering</text>
+  <g clip-path="url(#frame)">
+    <rect width="760" height="518" fill="#F8FAF9"/>
+    <rect width="760" height="234" fill="#102433"/>
 
-    <g font-size="15" font-weight="700" fill="#3F5B62">
-      <text x="28" y="78">Example</text>
-      <text x="310" y="78" text-anchor="end">Raw</text>
-      <text x="430" y="78" text-anchor="end">With Esuna</text>
-      <text x="454" y="78">Fewer tokens</text>
-    </g>
-    <path d="M28 92H732" stroke="#CDDFDC"/>
-
-    <g stroke="#E1EEEC">
-      <path d="M28 134H732"/>
-      <path d="M28 176H732"/>
-      <path d="M28 218H732"/>
+    <g aria-hidden="true">
+      <path d="M625 0H689L735 58Z" fill="#008578"/>
+      <path d="M662 19L735 58V106Z" fill="#76E5CE"/>
+      <path d="M735 58L760 71V131L735 106Z" fill="#8F99C6"/>
+      <path d="M353 78V207" stroke="#90A4BE" stroke-opacity=".55"/>
     </g>
 
-    <g font-size="19">
-      <text x="28" y="120" font-weight="700">Code search</text>
-      <text x="310" y="120" text-anchor="end">36,946</text>
-      <text x="430" y="120" text-anchor="end" font-weight="700">1,145</text>
-      <text x="732" y="120" text-anchor="end" font-weight="700" fill="#036F69">96.9%</text>
+    <g font-family="Arial, Helvetica, sans-serif">
+      <text x="30" y="54" fill="#F6FAFA" font-size="37" font-weight="700">Use fewer tokens. Keep accuracy.</text>
 
-      <text x="28" y="162" font-weight="700">Large Git diff</text>
-      <text x="310" y="162" text-anchor="end">11,996</text>
-      <text x="430" y="162" text-anchor="end" font-weight="700">1,872</text>
-      <text x="732" y="162" text-anchor="end" font-weight="700" fill="#036F69">84.4%</text>
+      <g font-size="86" font-weight="700">
+        <text x="27" y="139" fill="#98F4DF">90.2%</text>
+        <text x="377" y="139" fill="#D6CEFF">12/12</text>
+      </g>
+      <g fill="#F6FAFA" font-size="19" font-weight="700">
+        <text x="30" y="166">Fewer estimated output tokens</text>
+        <text x="379" y="166">Correct fields with and without Esuna</text>
+      </g>
+      <g fill="#CBDAE3" font-size="17">
+        <text x="30" y="191">14 local replay scenarios</text>
+        <text x="30" y="213">131,440 raw → 12,827 with Esuna</text>
+        <text x="379" y="191">Separate two-task agent pilot</text>
+        <text x="379" y="213">27,368 → 27,339 session tokens</text>
+      </g>
 
-      <text x="28" y="204" font-weight="700">Terraform plan</text>
-      <text x="310" y="204" text-anchor="end">4,076</text>
-      <text x="430" y="204" text-anchor="end" font-weight="700">1,149</text>
-      <text x="732" y="204" text-anchor="end" font-weight="700" fill="#036F69">71.8%</text>
+      <text x="30" y="281" fill="#152C38" font-size="32" font-weight="700">Estimated output tokens</text>
+      <g fill="#4D646A" font-size="17" font-weight="700">
+        <text x="30" y="316">Replay example</text>
+        <text x="375" y="316" text-anchor="end">Raw → With Esuna</text>
+        <text x="405" y="316">Fewer tokens</text>
+      </g>
 
-      <text x="28" y="246" font-weight="700">Cargo test + diff</text>
-      <text x="310" y="246" text-anchor="end">231</text>
-      <text x="430" y="246" text-anchor="end" font-weight="700">179</text>
-      <text x="732" y="246" text-anchor="end" font-weight="700" fill="#036F69">22.5%</text>
+      <path d="M30 330H730" stroke="#9CB8B7"/>
+      <path d="M30 372H730M30 414H730M30 456H730" fill="none" stroke="#D6E4E2"/>
+
+      <g fill="#152C38" font-size="21">
+        <g font-weight="700">
+          <text x="30" y="358">Large Git diff</text>
+          <text x="30" y="400">Code search</text>
+          <text x="30" y="442">Terraform plan</text>
+          <text x="30" y="484">Cargo test + diff</text>
+        </g>
+        <g text-anchor="end">
+          <text x="281" y="358">11,996</text>
+          <text x="281" y="400">36,946</text>
+          <text x="281" y="442">4,076</text>
+          <text x="281" y="484">231</text>
+
+          <text x="375" y="358">210</text>
+          <text x="375" y="400">1,145</text>
+          <text x="375" y="442">1,149</text>
+          <text x="375" y="484">179</text>
+        </g>
+        <g fill="#4D646A">
+          <text x="290" y="358">→</text>
+          <text x="290" y="400">→</text>
+          <text x="290" y="442">→</text>
+          <text x="290" y="484">→</text>
+        </g>
+      </g>
+      <g fill="#056F66" font-size="22" font-weight="700" text-anchor="end">
+        <text x="730" y="358">98.2%</text>
+        <text x="730" y="400">96.9%</text>
+        <text x="730" y="442">71.8%</text>
+        <text x="730" y="484">22.5%</text>
+      </g>
+    </g>
+
+    <!-- Each bar is 250 × (raw − filtered) / raw, with counts from the local replay. -->
+    <g fill="#D1E9E5">
+      <rect x="405" y="344" width="250" height="14" rx="7"/>
+      <rect x="405" y="386" width="250" height="14" rx="7"/>
+      <rect x="405" y="428" width="250" height="14" rx="7"/>
+      <rect x="405" y="470" width="250" height="14" rx="7"/>
+    </g>
+    <g fill="#008578">
+      <rect x="405" y="344" width="245.62" height="14" rx="7"/>
+      <rect x="405" y="386" width="242.25" height="14" rx="7"/>
+      <rect x="405" y="428" width="179.53" height="14" rx="7"/>
+      <rect x="405" y="470" width="56.28" height="14" rx="7"/>
     </g>
   </g>
 
-  <g fill="#DCECE9">
-    <rect x="454" y="108" width="204" height="11" rx="5.5"/>
-    <rect x="454" y="150" width="204" height="11" rx="5.5"/>
-    <rect x="454" y="192" width="204" height="11" rx="5.5"/>
-    <rect x="454" y="234" width="204" height="11" rx="5.5"/>
-  </g>
-  <g fill="#068781">
-    <rect x="454" y="108" width="197.68" height="11" rx="5.5"/>
-    <rect x="454" y="150" width="172.17" height="11" rx="5.5"/>
-    <rect x="454" y="192" width="146.49" height="11" rx="5.5"/>
-    <rect x="454" y="234" width="45.92" height="11" rx="5.5"/>
-  </g>
+  <rect x="0.5" y="0.5" width="759" height="517" rx="18" fill="none" stroke="#91AEA9" stroke-opacity=".48"/>
 </svg>

@@ -2,7 +2,7 @@
 # eval reports MoreTurns (PR 11). Files of 1200 lines or fewer stay whole.
 schema_version = 2
 id = "cat"
-description = "Pass one file through up to 1200 lines. Larger files keep a head, a tail, and a recall pointer."
+description = "Pass one file through up to 1200 lines. Larger files summarize repeated runs when they fit, then fall back to a head, a tail, and a recall pointer."
 match = '^(?:cat|bat)\s+\S+$'
 tool = "cat"
 

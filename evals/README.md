@@ -4,6 +4,44 @@
 
 CI runs the suite on the checked-in files only. It does not call a provider and it does not use the network.
 
+## Reproducing replay aggregates
+
+Run this from the repository root with Cargo and `jq` installed. The fresh recall directory keeps archive path length stable for the replay output. The eval command adds `/eval` beneath `ESUNA_RECALL_DIR`, so use a 23-byte directory name as shown. Recall paths affect the displayed result.
+
+```sh
+d=$(mktemp -d /tmp/esuna-chart.XXXXXX)
+ESUNA_RECALL_DIR="$d" \
+ESUNA_CONFIG="$d/config.toml" \
+ESUNA_DATA_DIR="$d/data" \
+ESUNA_HISTORY=1 \
+ESUNA_COLLAPSE=0 \
+ESUNA_FILTERS='' \
+ESUNA_NO_PROJECT_FILTERS=1 \
+cargo run --quiet --locked -- eval --suite evals/scenarios --runs evals/runs --pricing evals/pricing.toml --json |
+jq '[.scenarios[] | {
+  bytes_raw: ([.replay[].bytes_raw] | add),
+  bytes_filtered: ([.replay[].bytes_filtered] | add),
+  calls: ([.replay[].calls] | add),
+  est_tokens_raw: ([.replay[].est_tokens_raw] | add),
+  est_tokens_filtered: ([.replay[].est_tokens_filtered] | add)
+}] as $s | {
+  scenarios: ($s | length),
+  calls: ([$s[].calls] | add),
+  bytes_raw: ([$s[].bytes_raw] | add),
+  bytes_filtered: ([$s[].bytes_filtered] | add),
+  est_tokens_raw: ([$s[].est_tokens_raw] | add),
+  est_tokens_filtered: ([$s[].est_tokens_filtered] | add)
+}'
+```
+
+The checked-in suite has 14 scenarios and 53 commands. Aggregated bytes are 525,736 raw and 51,284 displayed, a 90.2% reduction. The median per-scenario byte reduction is 41.9%. Large generated inputs dominate the aggregate, and the same diff appears in two scenarios. Replay output counts recall pointers and hints. The suite contains no provider runs, so these replay estimates are not a provider bill.
+
+## Small accuracy pilot
+
+A separate pilot on 12 December 2026 used GPT-6 Luna low for two short evidence-reading tasks. It ran once per condition per task. Both raw and Esuna sessions got 9/9 fields correct on the failure and Git status task and 3/3 on the 180-match search task, for 12/12 in each arm. Search evidence was identical and neither arm used recall. Session tokens were 27,368 raw and 27,339 with Esuna, a difference of 29 tokens or 0.11% fewer.
+
+This pilot followed the search safeguards and preceded the later large-file, Git diff, and successful Cargo optimizations. It does not measure accuracy on the large replay scenarios, and these two tasks cannot establish general accuracy equivalence.
+
 ## Arms
 
 Record both arms from the same prompt, the same git commit, and the same model label.

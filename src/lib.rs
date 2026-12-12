@@ -4,6 +4,7 @@
 mod ansi;
 pub mod budget;
 mod calibrate;
+mod cargo_summary;
 mod cmd_calibrate;
 mod cmd_discover;
 mod cmd_eval_suite;
@@ -20,6 +21,7 @@ mod db;
 mod discover;
 mod dsl;
 pub mod eval;
+mod exact_runs;
 mod exec;
 mod filters;
 mod guard;

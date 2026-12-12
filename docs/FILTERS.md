@@ -84,10 +84,22 @@ Fidelity is lossless when the text is unchanged or the only changes came from `s
 These still run in `present` after the stages:
 
 - A non-zero exit with an empty filtered body shows the raw text.
-- `never_worse` keeps the raw text when the filtered text is not smaller.
-- A lossy body is archived and a pointer is appended only when the pointer still costs no more estimated tokens than the raw text.
+- `never_worse` falls back to the raw text when the filtered body costs more estimated tokens than the original.
+- A lossy body is archived and a pointer is appended only when the body plus pointer costs no more estimated tokens than the original.
 
 A schema 2 filter may feed `grep` only when every stage is `strip_ansi`, `context_trim`, or a `git-diff` / `grep` strategy. `context_trim` does not run on that pipe, and those strategies leave their budget off, so grep still sees every line.
+
+### Built-in search listings
+
+Built-in `rg` and `grep` preserve fitting listings instead of applying head/tail caps before checking whether the listing exceeds the active cap. Defaults are 200 rows, head 120 and tail 40. Lossy changes archive only when they save at least 250 estimated tokens and 20% of the full ANSI-stripped listing, including the displayed pointer and any query hint. The optional hint may be omitted to fit. If even the bare pointer misses the threshold, Esuna shows the cleaned listing and does not archive it. Listings over 200 rows may remain intact when savings are marginal.
+
+Per-line shortening and duplicate folding remain candidates. `esuna filters run` previews only the body and skips the final pointer calculation. Custom filters retain existing behavior.
+
+### Built-in long output summaries
+
+On a successful, unpiped command with the default filters, Esuna can summarize an oversized single-file `cat` or `bat` output above 1,200 lines and ordinary over-budget `git diff` or `git show` hunks. It uses exact run descriptions for 12 or more identical lines, or one advancing decimal field. Descriptions keep literal endpoints, ranges and padding or repeat counts, outliers, and nearby context. If a description cannot fit within the output budget, the existing fallback applies.
+
+For a successful `cargo test` with at least three recognized groups and matched counts, Esuna reports totals and each group's count and timing. It preserves ignored-test names and diagnostics. Failure behavior is unchanged. These summaries use the existing archive safeguards and must save at least 20% against the prior preview body estimate before they are shown.
 
 ## Tests
 
