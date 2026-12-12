@@ -1,0 +1,36 @@
+schema_version = 2
+id = "ls"
+description = "Drop ls totals and dot entries. Cap long listings."
+match = '^ls\b'
+tool = "ls"
+
+[[stage]]
+kind = "drop"
+patterns = ['^total \d+', '^\.\.?$', '(?:^|\s)\.\.?$']
+
+[[stage]]
+kind = "dedup"
+mode = "consecutive"
+min = 3
+
+[[stage]]
+kind = "budget"
+max_lines = 150
+head = 110
+tail = 30
+
+[[tests]]
+name = "drops the total and dot rows"
+input = "total 8\n.\n..\nREADME.md\nsrc\n"
+expected = "README.md\nsrc\n"
+
+[[tests]]
+name = "a missing path keeps the error"
+exit = 2
+input = "ls: cannot access 'missing': No such file or directory\n"
+expected = "ls: cannot access 'missing': No such file or directory\n"
+
+[[tests]]
+name = "a single entry does not grow"
+input = "README.md\n"
+expected = "README.md\n"

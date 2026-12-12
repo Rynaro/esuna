@@ -1,0 +1,30 @@
+schema_version = 2
+id = "tree"
+description = "Keep the tree and its summary. Cap long listings."
+match = '^tree\b'
+tool = "tree"
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "budget"
+max_lines = 200
+head = 160
+tail = 30
+
+[[tests]]
+name = "strips color and keeps the summary"
+input = "\u001b[01;34m.\u001b[00m\n└── README.md\n\n1 directory, 1 file\n"
+expected = ".\n└── README.md\n\n1 directory, 1 file\n"
+
+[[tests]]
+name = "a missing directory keeps the error"
+exit = 2
+input = "./missing [error opening dir]\n\n0 directories, 0 files\n"
+expected = "./missing [error opening dir]\n\n0 directories, 0 files\n"
+
+[[tests]]
+name = "a one-node tree does not grow"
+input = ".\n"
+expected = ".\n"

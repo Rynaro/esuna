@@ -52,7 +52,7 @@ input = "…"
 expected = "docker build: ok\n"
 ```
 
-There is no top-level `strategy`, `drop`, `keep`, or `[budget]`. Those are stages. A file needs at least one `[[stage]]` and at most 32. Unknown `kind` or key is a parse error, so `context_trim` and `group_paths` are rejected until a later change adds them.
+There is no top-level `strategy`, `drop`, `keep`, or `[budget]`. Those are stages. A file needs at least one `[[stage]]` and at most 32. Unknown `kind` or key is a parse error.
 
 `allow_failure_short_circuit` is the only switch that lets `short_circuit` run when the command exit is non-zero. Built-in files in `filters/*.toml` must not set it.
 
@@ -64,11 +64,13 @@ Stages run in file order. They do not read the environment, the clock, or the fi
 |---|---|---|
 | `strip_ansi` | — | Strip CSI color sequences. This is the only stage that can change bytes and still be lossless. |
 | `replace` | `pattern`, `with` | `replace_all` on each line. `with` uses `$1` for capture groups. |
-| `drop` | `patterns` | Remove a line that matches any pattern. |
-| `keep` | `patterns` | Keep a line only when it matches any pattern. |
+| `drop` | `patterns`, optional `exit` | Remove a line that matches any pattern. `exit` runs the stage only for that command status. |
+| `keep` | `patterns`, optional `exit` | Keep a line only when it matches any pattern. `exit` runs the stage only for that command status. |
 | `dedup` | `mode` = `off` \| `consecutive` \| `global`, `min` = 3 | The budget engine's dedup. Blank lines are not folded. A folded line keeps the first copy and a `  (×N)` suffix. |
-| `short_circuit` | `when`, `unless`, `emit`, `exit` = 0 | When `when` matches the whole text and `unless` does not, replace the text with `emit` plus a newline. `{0}` is the first capture group. Fires only when the command exit equals `exit`. |
-| `budget` | `max_lines`, `max_bytes`, `head`, `tail`, `context`, `max_line_len`, `dedup`, `dedup_min` | The budget engine: reserve must-keep lines, keep head/tail, fold, and emit `… [N lines omitted]` for the gap. |
+| `short_circuit` | `when`, `unless`, `emit`, `exit` = 0, optional `command` | When `when` matches the whole text and `unless` does not, replace the text with `emit` plus a newline. `{0}` is the first capture group. Fires only when the command exit equals `exit`. `command` is a regex the command must also match. |
+| `budget` | `max_lines`, `max_bytes`, `head`, `tail`, `context`, `max_line_len`, `dedup`, `dedup_min`, optional `min_lines` | The budget engine: reserve must-keep lines, keep head/tail, fold, and emit `… [N lines omitted]` for the gap. When `min_lines` is set, an input of at most that many lines stays byte-identical. |
+| `context_trim` | `keep_context` = 1, `min_lines` = 400 | Above `min_lines`, drop unified-diff context lines farther than `keep_context` from a `+` or `-` change in the same hunk. At or under `min_lines`, the bytes stay identical. Never edits `diff --git`, `index`, `---`, `+++`, `@@`, `+`, `-`, or `\ No newline` lines. Skipped when the output is piped to grep. |
+| `group_paths` | `min_lines` = 60 | Above `min_lines`, consecutive paths in one directory collapse once there are at least 3: `dir/ (N): a, b, c`. Fewer than 3 stay as full paths, in input order. `find:`, `error:`, `fatal:`, and `warning:` lines stay put. At or under `min_lines`, the bytes stay identical. |
 | `strategy` | `name` | Run one built-in Rust strategy (`rust-test`, `go-test`, `pytest`, `node-test`, `compiler`, `linter`, `git-status`, `git-log`, `git-diff`, `grep`, `pkg`, `lines`). |
 
 On a non-zero exit, a line `budget::is_must_keep` would reserve is put back if `drop`, `keep`, or `replace` removed or rewrote it. `dedup` and `budget` keep their own reservation rules. `short_circuit` does not fire on a non-zero exit unless `allow_failure_short_circuit` is true.
@@ -85,7 +87,7 @@ These still run in `present` after the stages:
 - `never_worse` keeps the raw text when the filtered text is not smaller.
 - A lossy body is archived and a pointer is appended only when the pointer still costs no more estimated tokens than the raw text.
 
-A schema 2 filter may feed `grep` only when every stage is `strip_ansi`.
+A schema 2 filter may feed `grep` only when every stage is `strip_ansi`, `context_trim`, or a `git-diff` / `grep` strategy. `context_trim` does not run on that pipe, and those strategies leave their budget off, so grep still sees every line.
 
 ## Tests
 

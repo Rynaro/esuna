@@ -24,18 +24,25 @@ pub struct Filter {
     pub tests: Vec<FilterTest>,
 }
 
+fn stage_is_pipe_safe(stage: &Stage) -> bool {
+    match stage {
+        Stage::StripAnsi | Stage::ContextTrim { .. } => true,
+        Stage::Strategy { name } => name == "git-diff" || name == "grep",
+        _ => false,
+    }
+}
+
 impl Filter {
     /// Stages that only strip ANSI (or a `lines` filter that drops nothing) may
     /// feed `grep`. Unknown and lossy strategies return false: a dropped line
     /// would make `grep` miss a match the shell would have found.
     ///
-    /// A schema 2 filter is lossless on a pipe only when every stage is `strip_ansi`.
+    /// A schema 2 filter is lossless on a pipe only when every stage is
+    /// `strip_ansi`, a `context_trim` (skipped for grep), or a `git-diff` /
+    /// `grep` strategy (those strategies suppress their budget on grep).
     pub fn pipe_lossless_only(&self) -> bool {
         if !self.stages.is_empty() {
-            return self
-                .stages
-                .iter()
-                .all(|stage| matches!(stage, Stage::StripAnsi));
+            return self.stages.iter().all(stage_is_pipe_safe);
         }
         match self.strategy.as_str() {
             "git-diff" | "grep" => true,
@@ -190,6 +197,10 @@ enum StageDef {
     ShortCircuit(ShortStage),
     #[serde(rename = "budget")]
     Budget(BudgetStage),
+    #[serde(rename = "context_trim")]
+    ContextTrim(ContextTrimStage),
+    #[serde(rename = "group_paths")]
+    GroupPaths(GroupPathsStage),
     #[serde(rename = "strategy")]
     Strategy(StrategyStage),
 }
@@ -210,6 +221,8 @@ struct ReplaceStage {
 #[serde(deny_unknown_fields)]
 struct PatternStage {
     patterns: Vec<String>,
+    #[serde(default)]
+    exit: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -229,6 +242,8 @@ struct ShortStage {
     emit: String,
     #[serde(default = "default_exit")]
     exit: i32,
+    #[serde(default)]
+    command: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -250,6 +265,25 @@ struct BudgetStage {
     dedup: Option<DedupMode>,
     #[serde(default)]
     dedup_min: Option<u32>,
+    /// Leave inputs of at most this many lines unchanged.
+    #[serde(default)]
+    min_lines: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextTrimStage {
+    #[serde(default = "default_keep_context")]
+    keep_context: u32,
+    #[serde(default = "default_context_min_lines")]
+    min_lines: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupPathsStage {
+    #[serde(default = "default_group_min_lines")]
+    min_lines: u32,
 }
 
 #[derive(Deserialize)]
@@ -264,6 +298,18 @@ fn default_exit() -> i32 {
 
 fn default_min() -> u32 {
     3
+}
+
+fn default_keep_context() -> u32 {
+    1
+}
+
+fn default_context_min_lines() -> u32 {
+    400
+}
+
+fn default_group_min_lines() -> u32 {
+    60
 }
 
 const BUILTIN_IDS: &[&str] = &[
@@ -299,6 +345,12 @@ const BUILTIN_IDS: &[&str] = &[
     "kubectl-apply",
     "terraform-plan",
     "terraform-init",
+    // --- 7a ---
+    "git-write",
+    "ls",
+    "find",
+    "tree",
+    "cat",
 ];
 
 const BUILTIN_SOURCES: &[(&str, &str)] = &[
@@ -406,6 +458,15 @@ const BUILTIN_SOURCES: &[(&str, &str)] = &[
         "filters/terraform-init.toml",
         include_str!("../filters/terraform-init.toml"),
     ),
+    // --- 7a ---
+    (
+        "filters/git-write.toml",
+        include_str!("../filters/git-write.toml"),
+    ),
+    ("filters/ls.toml", include_str!("../filters/ls.toml")),
+    ("filters/find.toml", include_str!("../filters/find.toml")),
+    ("filters/tree.toml", include_str!("../filters/tree.toml")),
+    ("filters/cat.toml", include_str!("../filters/cat.toml")),
 ];
 
 pub fn is_builtin_text(text: &str) -> bool {
@@ -838,9 +899,11 @@ fn compile_stage(text: &str, stage: &StageDef, diagnostics: &mut Vec<Diagnostic>
         }
         StageDef::Drop(stage) => Some(Stage::Drop {
             patterns: compile_list(text, &stage.patterns, 0..0, diagnostics)?,
+            exit: stage.exit,
         }),
         StageDef::Keep(stage) => Some(Stage::Keep {
             patterns: compile_list(text, &stage.patterns, 0..0, diagnostics)?,
+            exit: stage.exit,
         }),
         StageDef::Dedup(stage) => Some(Stage::Dedup {
             mode: stage.mode,
@@ -864,23 +927,44 @@ fn compile_stage(text: &str, stage: &StageDef, diagnostics: &mut Vec<Diagnostic>
                 )?),
                 None => None,
             };
+            let command = match &stage.command {
+                Some(pattern) => Some(compile_one(
+                    text,
+                    pattern,
+                    locate(text, pattern),
+                    false,
+                    diagnostics,
+                )?),
+                None => None,
+            };
             Some(Stage::ShortCircuit {
                 when,
                 unless,
                 emit: stage.emit.clone(),
                 exit: stage.exit,
+                command,
             })
         }
-        StageDef::Budget(stage) => Some(Stage::Budget(Budget {
-            max_lines: stage.max_lines,
-            max_bytes: stage.max_bytes,
-            head: stage.head,
-            tail: stage.tail,
-            context: stage.context,
-            max_line_len: stage.max_line_len,
-            dedup: stage.dedup,
-            dedup_min: stage.dedup_min,
-        })),
+        StageDef::Budget(stage) => Some(Stage::Budget {
+            limits: Budget {
+                max_lines: stage.max_lines,
+                max_bytes: stage.max_bytes,
+                head: stage.head,
+                tail: stage.tail,
+                context: stage.context,
+                max_line_len: stage.max_line_len,
+                dedup: stage.dedup,
+                dedup_min: stage.dedup_min,
+            },
+            min_lines: stage.min_lines,
+        }),
+        StageDef::ContextTrim(stage) => Some(Stage::ContextTrim {
+            keep_context: stage.keep_context,
+            min_lines: stage.min_lines,
+        }),
+        StageDef::GroupPaths(stage) => Some(Stage::GroupPaths {
+            min_lines: stage.min_lines,
+        }),
         StageDef::Strategy(stage) => {
             if stage.name.is_empty() {
                 diagnostics.push(at(text, 0..0, Severity::Error, "strategy name is empty"));

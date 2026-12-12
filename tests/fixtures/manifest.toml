@@ -47,3 +47,11 @@
 [[fixture]]  file = "kubectl-apply-fail.txt"    command = "kubectl apply -f web.yaml" filter = "kubectl-apply"
 [[fixture]]  file = "terraform-plan.txt"        command = "terraform plan"            filter = "terraform-plan"
 [[fixture]]  file = "terraform-init.txt"        command = "terraform init"            filter = "terraform-init"
+# --- 7a ---
+[[fixture]]  file = "git-commit-ok.txt"       command = "git commit -m subject" filter = "git-write"
+[[fixture]]  file = "git-commit-fail.txt"     command = "git commit -m subject" filter = "git-write"
+[[fixture]]  file = "git-push-rejected.txt"   command = "git push origin main"  filter = "git-write"
+[[fixture]]  file = "ls-ok.txt"               command = "ls -la"                filter = "ls"
+[[fixture]]  file = "find-ok.txt"             command = "find . -name '*.rs'"   filter = "find"
+[[fixture]]  file = "tree-ok.txt"             command = "tree"                  filter = "tree"
+[[fixture]]  file = "cat-fail.txt"            command = "cat missing"           filter = "cat"

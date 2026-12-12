@@ -1,0 +1,56 @@
+schema_version = 2
+id = "git-write"
+description = "Drop git transfer progress. Keep commit subjects, ref updates, conflicts, and failures."
+match = '^git\s+(?:add|commit|push|pull|fetch|switch|checkout|branch|stash|merge)(?:\s|$)'
+tool = "git commit"
+
+[[stage]]
+kind = "drop"
+patterns = [
+  '^(?:remote: )?(?:Enumerating|Counting|Compressing|Writing) ',
+  '^(?:remote: )?Delta compression',
+  '^remote: Resolving',
+]
+
+[[stage]]
+kind = "drop"
+patterns = ['^hint:']
+exit = 0
+
+[[stage]]
+kind = "short_circuit"
+when = '(?s)\A\s*\z'
+command = '^git\s+(?:add|switch)(?:\s|$)'
+emit = "git add: ok"
+
+[[tests]]
+name = "add progress collapses to ok"
+command = "git add file"
+input = "Enumerating objects: 1, done.\nCounting objects: 100% (1/1), done.\nCompressing objects: 100% (1/1), done.\n"
+expected = "git add: ok\n"
+
+[[tests]]
+name = "failed commit keeps the hook and the reason"
+exit = 1
+input = "On branch main\n\nnothing to commit, working tree clean\nhusky - pre-commit hook exited with code 1\nerror: failed to commit because the hook declined\nsrc/main.rs:10: hook declined\n"
+expected = "On branch main\n\nnothing to commit, working tree clean\nhusky - pre-commit hook exited with code 1\nerror: failed to commit because the hook declined\nsrc/main.rs:10: hook declined\n"
+
+[[tests]]
+name = "a short commit summary does not grow"
+input = "[main abc1234] subject line\n 1 file changed, 1 insertion(+)\n"
+expected = "[main abc1234] subject line\n 1 file changed, 1 insertion(+)\n"
+
+[[tests]]
+name = "rejected push keeps the rejection and drops progress"
+command = "git push origin main"
+exit = 1
+input = "Enumerating objects: 3, done.\nCounting objects: 100% (3/3), done.\nWriting objects: 100% (2/2), 200 bytes | 200.00 KiB/s, done.\nremote: Resolving deltas: 100% (0/0), completed.\nTo github.com:org/repo.git\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to 'github.com:org/repo.git'\nhint: Updates were rejected because the tip of your current branch is behind\nhint: its remote counterpart.\n"
+expected_contains = ["! [rejected]", "error: failed to push", "hint: Updates were rejected"]
+expected_absent = ["Enumerating objects", "Counting objects", "Writing objects", "remote: Resolving"]
+
+[[tests]]
+name = "a successful push drops hints"
+command = "git push origin main"
+input = "Enumerating objects: 1, done.\nTo github.com:org/repo.git\n   abc1234..def5678  main -> main\nhint: this hint is success noise\n"
+expected = "To github.com:org/repo.git\n   abc1234..def5678  main -> main\n"
+expected_absent = ["Enumerating objects", "hint:"]

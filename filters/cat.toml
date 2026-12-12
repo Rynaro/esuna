@@ -1,0 +1,33 @@
+# ship-guarded: file reads are content. Remove this filter if a file-read-large
+# eval reports MoreTurns (PR 11). Files of 1200 lines or fewer stay whole.
+schema_version = 2
+id = "cat"
+description = "Pass one file through up to 1200 lines. Larger files keep a head, a tail, and a recall pointer."
+match = '^(?:cat|bat)\s+\S+$'
+tool = "cat"
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "budget"
+max_lines = 1200
+head = 400
+tail = 200
+min_lines = 1200
+
+[[tests]]
+name = "a short file stays whole"
+input = "alpha\nbeta\n"
+expected = "alpha\nbeta\n"
+
+[[tests]]
+name = "a missing file keeps the error"
+exit = 1
+input = "cat: missing: No such file or directory\n"
+expected = "cat: missing: No such file or directory\n"
+
+[[tests]]
+name = "one line does not grow"
+input = "hello\n"
+expected = "hello\n"

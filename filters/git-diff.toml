@@ -1,13 +1,23 @@
-schema_version = 1
+schema_version = 2
 id = "git-diff"
 description = "Strip ANSI from git diff and git show. Cap large diffs and keep hunk headers."
 match = '^git\s+(?:diff|show)\b'
-strategy = "git-diff"
 tool = "git diff"
+filter_stderr = false
 
-[budget]
-max_lines = 800
-context = 1
+# strategy git-diff applies the hunk budget (max_lines 800, one line of context).
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "context_trim"
+keep_context = 1
+min_lines = 400
+
+[[stage]]
+kind = "strategy"
+name = "git-diff"
 
 [[tests]]
 name = "strips bold and keeps the hunk"
@@ -19,3 +29,8 @@ name = "keeps a failing header"
 exit = 1
 input = "diff --git a/a b/a\nerror: bad\n"
 expected = "diff --git a/a b/a\nerror: bad\n"
+
+[[tests]]
+name = "a short diff does not grow"
+input = "diff --git a/a b/a\n+b\n"
+expected = "diff --git a/a b/a\n+b\n"

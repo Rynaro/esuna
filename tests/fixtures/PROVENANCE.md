@@ -43,3 +43,17 @@ Container and infrastructure fixtures. The Docker daemon was not running (client
 | `kubectl-apply-fail.txt` | hand-authored | `kubectl apply` server error (client v1.36.1; no cluster) | 2026-12-12 |
 | `terraform-plan.txt` | hand-authored | Terraform plan text (terraform not installed) | 2026-12-12 |
 | `terraform-init.txt` | hand-authored | Terraform init text (terraform not installed) | 2026-12-12 |
+
+# --- 7a ---
+
+Hand-authored fixtures below are synthetic output shapes. They do not back any README savings number.
+
+| File | Origin | Tool | Date |
+|------|--------|------|------|
+| `git-commit-ok.txt` | hand-authored | git 2.54.0 (commit summary shape) | 2026-12-12 |
+| `git-commit-fail.txt` | hand-authored | git 2.54.0 (nothing-to-commit and hook shape) | 2026-12-12 |
+| `git-push-rejected.txt` | hand-authored | git 2.54.0 (rejected push shape) | 2026-12-12 |
+| `ls-ok.txt` | hand-authored | macOS ls (short listing shape) | 2026-12-12 |
+| `find-ok.txt` | hand-authored | macOS find (one path per line) | 2026-12-12 |
+| `tree-ok.txt` | hand-authored | tree (summary shape) | 2026-12-12 |
+| `cat-fail.txt` | hand-authored | macOS cat (missing-file shape) | 2026-12-12 |

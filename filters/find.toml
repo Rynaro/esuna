@@ -1,0 +1,32 @@
+schema_version = 2
+id = "find"
+description = "Group long find listings by directory. Keep short listings and errors."
+match = '^find\b'
+tool = "find"
+
+[[stage]]
+kind = "group_paths"
+min_lines = 60
+
+[[stage]]
+kind = "budget"
+max_lines = 200
+head = 150
+tail = 40
+
+[[tests]]
+name = "groups a long listing by directory"
+input = "./src/f0.rs\n./src/f1.rs\n./src/f2.rs\n./src/f3.rs\n./src/f4.rs\n./src/f5.rs\n./src/f6.rs\n./src/f7.rs\n./src/f8.rs\n./src/f9.rs\n./src/f10.rs\n./src/f11.rs\n./src/f12.rs\n./src/f13.rs\n./src/f14.rs\n./src/f15.rs\n./src/f16.rs\n./src/f17.rs\n./src/f18.rs\n./src/f19.rs\n./src/f20.rs\n./src/f21.rs\n./src/f22.rs\n./src/f23.rs\n./src/f24.rs\n./src/f25.rs\n./src/f26.rs\n./src/f27.rs\n./src/f28.rs\n./src/f29.rs\n./src/f30.rs\n./src/f31.rs\n./src/f32.rs\n./src/f33.rs\n./src/f34.rs\n./src/f35.rs\n./src/f36.rs\n./src/f37.rs\n./src/f38.rs\n./src/f39.rs\n./src/f40.rs\n./src/f41.rs\n./src/f42.rs\n./src/f43.rs\n./src/f44.rs\n./src/f45.rs\n./src/f46.rs\n./src/f47.rs\n./src/f48.rs\n./src/f49.rs\n./src/f50.rs\n./src/f51.rs\n./src/f52.rs\n./src/f53.rs\n./src/f54.rs\n./src/f55.rs\n./src/f56.rs\n./src/f57.rs\n./src/f58.rs\n./src/f59.rs\n./src/f60.rs\n"
+expected_contains = ["./src/ (61):", "f0.rs", "f60.rs"]
+expected_absent = ["./src/f0.rs", "./src/f60.rs"]
+
+[[tests]]
+name = "a missing path keeps the error"
+exit = 1
+input = "find: ./missing: No such file or directory\n"
+expected = "find: ./missing: No such file or directory\n"
+
+[[tests]]
+name = "two paths do not grow"
+input = "./src/a.rs\n./src/b.rs\n"
+expected = "./src/a.rs\n./src/b.rs\n"

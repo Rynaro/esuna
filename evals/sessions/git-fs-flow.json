@@ -1,0 +1,37 @@
+{
+  "name": "git-fs-flow",
+  "calls": [
+    {
+      "command": "git commit -m subject",
+      "fixture": "tests/fixtures/git-commit-ok.txt"
+    },
+    {
+      "command": "git commit -m subject",
+      "fixture": "tests/fixtures/git-commit-fail.txt"
+    },
+    {
+      "command": "git push origin main",
+      "fixture": "tests/fixtures/git-push-rejected.txt"
+    },
+    {
+      "command": "git diff",
+      "fixture": "tests/fixtures/git-diff-large.txt"
+    },
+    {
+      "command": "ls -la",
+      "fixture": "tests/fixtures/ls-ok.txt"
+    },
+    {
+      "command": "find . -name '*.rs'",
+      "fixture": "tests/fixtures/find-ok.txt"
+    },
+    {
+      "command": "tree",
+      "fixture": "tests/fixtures/tree-ok.txt"
+    },
+    {
+      "command": "cat missing",
+      "fixture": "tests/fixtures/cat-fail.txt"
+    }
+  ]
+}

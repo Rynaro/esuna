@@ -287,6 +287,12 @@ fn fixture_case(name: &str) -> (&'static str, &'static str) {
         "kubectl-apply-fail.txt" => ("kubectl-apply", "kubectl apply -f web.yaml"),
         "terraform-plan.txt" => ("terraform-plan", "terraform plan"),
         "terraform-init.txt" => ("terraform-init", "terraform init"),
+        "git-commit-ok.txt" | "git-commit-fail.txt" => ("git-write", "git commit -m subject"),
+        "git-push-rejected.txt" => ("git-write", "git push origin main"),
+        "ls-ok.txt" => ("ls", "ls -la"),
+        "find-ok.txt" => ("find", "find . -name '*.rs'"),
+        "tree-ok.txt" => ("tree", "tree"),
+        "cat-fail.txt" => ("cat", "cat missing"),
         other => panic!("no pipe case for {other}"),
     }
 }

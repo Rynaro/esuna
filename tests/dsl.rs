@@ -1,4 +1,7 @@
-use esuna::{apply, parse_filter, render_body, Ctx, Fidelity};
+use esuna::{
+    apply, builtin_filters, parse_filter, present, read_archive, render_body, Ctx, Fidelity,
+    PipeKind,
+};
 
 fn v2(body: &str) -> String {
     format!(
@@ -73,6 +76,12 @@ fn each_stage_handles_empty_input_bare_lines_and_crlf() {
             "npm timing\nadded 1 package",
             "added 1 package\n",
         ),
+        (
+            "[[stage]]\nkind = \"context_trim\"\n",
+            "@@ -1 +1 @@\n a\n+b",
+            "@@ -1 +1 @@\n a\n+b",
+        ),
+        ("[[stage]]\nkind = \"group_paths\"\n", "a/1", "a/1"),
     ];
     for (stage, input, expected) in cases {
         let toml = v2(stage);
@@ -168,7 +177,7 @@ fn strip_ansi_only_filters_may_feed_a_pipe() {
 
 #[test]
 fn unknown_stage_and_unknown_key_are_parse_errors() {
-    let kinds = ["context_trim", "group_paths", "not-a-stage"];
+    let kinds = ["not-a-stage"];
     for kind in kinds {
         let err = must_err(&v2(&format!("[[stage]]\nkind = \"{kind}\"\n")));
         assert!(err.contains(kind), "{err}");
@@ -272,7 +281,184 @@ fn builtins_never_allow_failure_short_circuit() {
         assert!(!filter.allow_failure_short_circuit);
         seen += 1;
     }
-    assert!(seen >= 11);
+    assert!(seen >= 16);
+}
+
+#[test]
+fn context_trim_keeps_short_diffs_and_protected_lines() {
+    let stage = "[[stage]]\nkind = \"context_trim\"\nkeep_context = 1\nmin_lines = 4\n";
+    let short = "diff --git a/a b/a\n@@ -1 +1 @@\n context\n+added\n";
+    assert_eq!(applied(&v2(stage), short, 0).0, short);
+
+    let mut long = String::from(
+        "diff --git a/a b/a\nindex 1111111..2222222 100644\n--- a/a\n+++ b/a\n@@ -1,8 +1,9 @@\n",
+    );
+    for index in 0..6 {
+        long.push_str(&format!(" far-{index}\n"));
+    }
+    long.push_str("+added\n-removed\n");
+    for index in 0..4 {
+        long.push_str(&format!(" after-{index}\n"));
+    }
+    long.push_str("\\ No newline at end of file\n");
+    let (out, fidelity) = applied(&v2(stage), &long, 0);
+    assert_eq!(fidelity, Fidelity::Lossy);
+    assert!(
+        out.contains(" far-5\n+added\n-removed\n after-0\n"),
+        "{out}"
+    );
+    assert!(out.contains("\\ No newline at end of file"), "{out}");
+    assert!(!out.contains("far-0"), "{out}");
+    assert!(!out.contains("after-3"), "{out}");
+    for line in long.lines() {
+        let protected = line.starts_with("diff --git")
+            || line.starts_with("index ")
+            || line.starts_with("---")
+            || line.starts_with("+++")
+            || line.starts_with("@@")
+            || line.starts_with('+')
+            || line.starts_with('-')
+            || line.starts_with("\\ No newline");
+        if protected {
+            assert!(out.lines().any(|item| item == line), "{line}");
+        }
+    }
+    let crlf = "@@ -1 +1 @@\r\n far\r\n+x\r\n";
+    assert_eq!(applied(&v2(stage), crlf, 0).0, crlf);
+}
+
+#[test]
+fn context_trim_does_not_run_for_grep() {
+    let toml = v2("[[stage]]\nkind = \"context_trim\"\nmin_lines = 1\nkeep_context = 0\n");
+    let filter = parse_filter(&toml).unwrap();
+    let raw = "@@ -1,4 +1,4 @@\n a\n b\n+c\n d\n";
+    let ctx = Ctx::with_pipe("git diff", 0, PipeKind::Grep);
+    assert_eq!(apply(&filter, raw, &ctx).text, raw);
+    let trimmed = apply(&filter, raw, &Ctx::new("git diff", 0)).text;
+    assert!(!trimmed.contains(" a\n"));
+    assert!(trimmed.contains("+c\n"));
+}
+
+#[test]
+fn group_paths_is_stable_and_needs_three() {
+    let stage = v2("[[stage]]\nkind = \"group_paths\"\nmin_lines = 0\n");
+    assert_eq!(
+        applied(&stage, "a/1\na/2\nb/1\nb/2\nb/3\n", 0).0,
+        "a/1\na/2\nb/ (3): 1, 2, 3\n"
+    );
+    assert_eq!(
+        applied(&stage, "b/1\na/1\na/2\na/3\nb/2\n", 0).0,
+        "b/1\na/ (3): 1, 2, 3\nb/2\n"
+    );
+    let crlf = "a/1\r\na/2\r\na/3\r\n";
+    assert_eq!(applied(&stage, crlf, 0).0, "a/ (3): 1, 2, 3\r\n");
+    let bare = "a/1\na/2\na/3";
+    assert_eq!(applied(&stage, bare, 0).0, "a/ (3): 1, 2, 3");
+    let under = v2("[[stage]]\nkind = \"group_paths\"\nmin_lines = 60\n");
+    assert_eq!(applied(&under, bare, 0).0, bare);
+    let diag = "find: ./x: Permission denied\n./src/a.rs\n./src/b.rs\n./src/c.rs\n";
+    assert_eq!(
+        applied(&stage, diag, 0).0,
+        "find: ./x: Permission denied\n./src/ (3): a.rs, b.rs, c.rs\n"
+    );
+}
+
+#[test]
+fn a_two_thousand_line_diff_shrinks_and_keeps_hunk_headers() {
+    let filter = builtin_filters()
+        .into_iter()
+        .find(|item| item.id == "git-diff")
+        .unwrap();
+    let mut raw = String::new();
+    for name in ["a.txt", "b.txt"] {
+        raw.push_str(&format!(
+            "diff --git a/{name} b/{name}\nindex 1111111..2222222 100644\n--- a/{name}\n+++ b/{name}\n@@ -1,1000 +1,1001 @@\n"
+        ));
+        for index in 0..500 {
+            raw.push_str(&format!(" before-{name}-{index}\n"));
+        }
+        raw.push_str("+changed\n");
+        for index in 0..500 {
+            raw.push_str(&format!(" after-{name}-{index}\n"));
+        }
+    }
+    assert!(raw.lines().count() > 2000, "{}", raw.lines().count());
+    let out = render_body(&filter, &raw, &Ctx::new("git diff", 0));
+    assert!(out.len() < raw.len());
+    for line in raw.lines() {
+        if line.starts_with("diff --git") || line.starts_with("@@") {
+            assert!(out.contains(line), "missing {line}");
+        }
+    }
+    assert_eq!(out.matches("diff --git").count(), 2);
+    assert!(out.contains("+changed"));
+    assert!(!out.contains("before-a.txt-0"));
+    assert!(out.contains("before-a.txt-499"));
+    let small = "diff --git a/a b/a\n@@ -1 +1 @@\n+b\n";
+    assert_eq!(render_body(&filter, small, &Ctx::new("git diff", 0)), small);
+}
+
+#[test]
+fn find_groups_by_directory_and_archives_full_paths() {
+    let filter = builtin_filters()
+        .into_iter()
+        .find(|item| item.id == "find")
+        .unwrap();
+    let mut raw = String::new();
+    for index in 0..70 {
+        raw.push_str(&format!("./src/file{index}.rs\n"));
+    }
+    raw.push_str("./lib.rs\n");
+    let dir = tempfile::tempdir().unwrap();
+    let shown = present(
+        &filter,
+        &raw,
+        &Ctx::new("find . -name '*.rs'", 0),
+        Some(dir.path()),
+    );
+    assert!(shown.text.contains("./src/ (70):"), "{}", shown.text);
+    assert!(shown.text.contains("./lib.rs"), "{}", shown.text);
+    assert!(!shown.text.contains("./src/file0.rs"), "{}", shown.text);
+    let pointer = shown
+        .text
+        .lines()
+        .find(|line| line.starts_with("raw: "))
+        .expect("pointer");
+    let path = pointer.split_whitespace().nth(1).expect("archive path");
+    let archived = read_archive(std::path::Path::new(path)).unwrap();
+    let text = String::from_utf8(archived).unwrap();
+    assert!(text.contains("./src/file0.rs"));
+    assert!(text.contains("./src/file69.rs"));
+    assert!(text.contains("./lib.rs"));
+}
+
+#[test]
+fn cat_keeps_files_through_1200_lines_and_then_caps() {
+    let filter = builtin_filters()
+        .into_iter()
+        .find(|item| item.id == "cat")
+        .unwrap();
+    let mut small = String::new();
+    for index in 0..1200 {
+        small.push_str(&format!("line-{index}\n"));
+    }
+    assert_eq!(
+        render_body(&filter, &small, &Ctx::new("cat file", 0)),
+        small
+    );
+    let mut large = small.clone();
+    for index in 1200..1300 {
+        large.push_str(&format!("line-{index}\n"));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let shown = present(&filter, &large, &Ctx::new("cat file", 0), Some(dir.path()));
+    assert!(shown.text.contains("line-0\n"));
+    assert!(shown.text.contains("line-399\n"));
+    assert!(shown.text.contains("line-1100\n"));
+    assert!(shown.text.contains("line-1299\n"));
+    assert!(shown.text.contains("lines omitted"));
+    assert!(shown.text.lines().any(|line| line.starts_with("raw: ")));
+    assert!(shown.text.len() < large.len());
 }
 
 #[test]

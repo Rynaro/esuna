@@ -1,0 +1,10 @@
+Enumerating objects: 3, done.
+Counting objects: 100% (3/3), done.
+Writing objects: 100% (2/2), 200 bytes | 200.00 KiB/s, done.
+remote: Resolving deltas: 100% (0/0), completed.
+To github.com:org/repo.git
+ ! [rejected]        main -> main (non-fast-forward)
+error: failed to push some refs to 'github.com:org/repo.git'
+hint: Updates were rejected because the tip of your current branch is behind
+hint: its remote counterpart.
+EXIT:1

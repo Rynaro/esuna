@@ -41,7 +41,7 @@ match = '^bad\\b'
 tool = \"bad\"
 
 [[stage]]
-kind = \"context_trim\"
+kind = \"not-a-stage\"
 ",
     )
     .unwrap();
@@ -52,7 +52,7 @@ kind = \"context_trim\"
     assert_eq!(done.status.code(), Some(1));
     let err = String::from_utf8_lossy(&done.stderr);
     assert!(
-        err.contains("context_trim") && err.contains(".toml:"),
+        err.contains("not-a-stage") && err.contains(".toml:"),
         "{err}"
     );
     assert!(

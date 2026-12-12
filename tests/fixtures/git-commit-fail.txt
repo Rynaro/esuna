@@ -1,0 +1,7 @@
+On branch main
+
+nothing to commit, working tree clean
+husky - pre-commit hook exited with code 1
+error: failed to commit because the hook declined
+src/main.rs:10: hook declined
+EXIT:1
