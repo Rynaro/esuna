@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="282" viewBox="0 0 760 282" role="img" aria-labelledby="chart-title chart-description">
+  <title id="chart-title">Estimated tokens before and after filtering</title>
+  <desc id="chart-description">Estimated tokens before and after filtering four local session replays. Code search goes from 36,946 to 1,145 (96.9% fewer). A large Git diff goes from 11,996 to 1,872 (84.4% fewer). A Terraform plan goes from 4,076 to 1,149 (71.8% fewer). A failed Cargo test and a Git diff together go from 231 to 179 (22.5% fewer). Filtered counts include recall lines.</desc>
+  <!-- Replayed grep-flood, git-diff-large, terraform-plan-large, and cargo-failure
+       with esuna eval evals/sessions/SCENARIO.json and default filters.
+       Set ESUNA_RECALL_DIR to a 23-byte absolute directory so the eval
+       subdirectory has 28 bytes. Use a fresh writable ESUNA_DATA_DIR.
+       Each bar has a 204-unit track and is scaled by (raw - filtered) / raw. -->
+
+  <rect x="0.5" y="0.5" width="759" height="281" rx="14" fill="#F5FBFA" stroke="#CDDFDC"/>
+
+  <g font-family="Arial, Helvetica, sans-serif" fill="#1A2D38">
+    <text x="28" y="42" font-size="27" font-weight="700">Estimated tokens before and after filtering</text>
+
+    <g font-size="15" font-weight="700" fill="#3F5B62">
+      <text x="28" y="78">Example</text>
+      <text x="310" y="78" text-anchor="end">Raw</text>
+      <text x="430" y="78" text-anchor="end">With Esuna</text>
+      <text x="454" y="78">Fewer tokens</text>
+    </g>
+    <path d="M28 92H732" stroke="#CDDFDC"/>
+
+    <g stroke="#E1EEEC">
+      <path d="M28 134H732"/>
+      <path d="M28 176H732"/>
+      <path d="M28 218H732"/>
+    </g>
+
+    <g font-size="19">
+      <text x="28" y="120" font-weight="700">Code search</text>
+      <text x="310" y="120" text-anchor="end">36,946</text>
+      <text x="430" y="120" text-anchor="end" font-weight="700">1,145</text>
+      <text x="732" y="120" text-anchor="end" font-weight="700" fill="#036F69">96.9%</text>
+
+      <text x="28" y="162" font-weight="700">Large Git diff</text>
+      <text x="310" y="162" text-anchor="end">11,996</text>
+      <text x="430" y="162" text-anchor="end" font-weight="700">1,872</text>
+      <text x="732" y="162" text-anchor="end" font-weight="700" fill="#036F69">84.4%</text>
+
+      <text x="28" y="204" font-weight="700">Terraform plan</text>
+      <text x="310" y="204" text-anchor="end">4,076</text>
+      <text x="430" y="204" text-anchor="end" font-weight="700">1,149</text>
+      <text x="732" y="204" text-anchor="end" font-weight="700" fill="#036F69">71.8%</text>
+
+      <text x="28" y="246" font-weight="700">Cargo test + diff</text>
+      <text x="310" y="246" text-anchor="end">231</text>
+      <text x="430" y="246" text-anchor="end" font-weight="700">179</text>
+      <text x="732" y="246" text-anchor="end" font-weight="700" fill="#036F69">22.5%</text>
+    </g>
+  </g>
+
+  <g fill="#DCECE9">
+    <rect x="454" y="108" width="204" height="11" rx="5.5"/>
+    <rect x="454" y="150" width="204" height="11" rx="5.5"/>
+    <rect x="454" y="192" width="204" height="11" rx="5.5"/>
+    <rect x="454" y="234" width="204" height="11" rx="5.5"/>
+  </g>
+  <g fill="#068781">
+    <rect x="454" y="108" width="197.68" height="11" rx="5.5"/>
+    <rect x="454" y="150" width="172.17" height="11" rx="5.5"/>
+    <rect x="454" y="192" width="146.49" height="11" rx="5.5"/>
+    <rect x="454" y="234" width="45.92" height="11" rx="5.5"/>
+  </g>
+</svg>

@@ -1,10 +1,14 @@
 <p align="center">
-  <img src="assets/esuna.png" alt="Esuna logo" width="200">
+  <img src="assets/esuna.png" alt="Esuna" width="200">
 </p>
 
-<h1 align="center">Esuna</h1>
-
 <p align="center">Keep useful command output. Skip the repetition.</p>
+
+<p align="center">
+  <img src="assets/output-comparison.svg" alt="Local replay estimated tokens before and after filtering. Code search 36,946 to 1,145. Git diff 11,996 to 1,872. Terraform plan 4,076 to 1,149. Failed Cargo test and diff 231 to 179." width="100%">
+</p>
+
+Four local replays estimate output tokens with `ceil(bytes / 4)`, including recall lines. This is not a provider bill.
 
 Put `esuna` in front of a command you already use.
 
@@ -74,7 +78,7 @@ Replay the grep scenario with the following command.
 esuna eval evals/sessions/grep-flood.json
 ```
 
-The replay reduces **36,946 to roughly 1,100 estimated tokens**, with one recall line and zero fidelity violations. The filtered estimate includes a recall pointer, so its size depends on the local archive path. No provider run is recorded for this scenario.
+The fixture replay includes one recall line. Its estimate can vary with the local archive path length. No provider run is recorded for this scenario. See the [evaluation guide](evals/README.md) for more.
 
 ## Agent setup
 
