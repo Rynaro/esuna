@@ -1,0 +1,36 @@
+schema_version = 2
+id = "docker-ps"
+description = "Squeeze docker ps, images, volume, and network tables. Keep every row up to the row cap."
+match = '^docker\s+(?:ps|images|volume\s+ls|network\s+ls)\b'
+tool = "docker ps"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "replace"
+pattern = '\s{2,}'
+with = "  "
+
+[[stage]]
+kind = "budget"
+max_lines = 100
+
+[[tests]]
+name = "success squeezes column padding"
+exit = 0
+input = "CONTAINER ID   IMAGE   NAMES\nabc   nginx   web\n"
+expected = "CONTAINER ID  IMAGE  NAMES\nabc  nginx  web\n"
+
+[[tests]]
+name = "failure keeps the daemon error"
+exit = 1
+input = "CONTAINER ID   IMAGE\nError response from daemon: permission denied\n"
+expected = "CONTAINER ID  IMAGE\nError response from daemon: permission denied\n"
+
+[[tests]]
+name = "tiny input does not grow"
+exit = 0
+input = "NAMES\n"
+expected = "NAMES\n"

@@ -1,0 +1,36 @@
+schema_version = 2
+id = "kubectl-get"
+description = "Squeeze kubectl get tables and cap the row count. Keep error lines."
+match = '^kubectl\s+get\b'
+tool = "kubectl get"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "replace"
+pattern = '\s{2,}'
+with = "  "
+
+[[stage]]
+kind = "budget"
+max_lines = 150
+
+[[tests]]
+name = "success squeezes column padding"
+exit = 0
+input = "NAME   READY   STATUS\nweb   1/1   Running\n"
+expected = "NAME  READY  STATUS\nweb  1/1  Running\n"
+
+[[tests]]
+name = "failure keeps the server error"
+exit = 1
+input = "Error from server (NotFound): namespaces \"missing\" not found\n"
+expected = "Error from server (NotFound): namespaces \"missing\" not found\n"
+
+[[tests]]
+name = "tiny input does not grow"
+exit = 0
+input = "NAME\n"
+expected = "NAME\n"

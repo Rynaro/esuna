@@ -1,0 +1,4 @@
+CONTAINER ID   IMAGE          NAMES
+abc            nginx:1.27     web
+def            redis:7        cache
+EXIT:0

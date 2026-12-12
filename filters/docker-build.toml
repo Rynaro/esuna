@@ -1,0 +1,94 @@
+schema_version = 2
+id = "docker-build"
+description = "Drop BuildKit progress. Keep the failing step, Dockerfile lines, and the image id."
+match = '^docker\s+(?:buildx\s+)?build\b'
+tool = "docker build"
+ok_line = "docker build: ok"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "replace"
+pattern = '^#\d+ \d+\.\d+ '
+with = ""
+
+[[stage]]
+kind = "drop"
+patterns = ['^#\d+ (?:DONE|CACHED)\b', '^#\d+ transferring ']
+
+[[stage]]
+kind = "dedup"
+mode = "consecutive"
+min = 3
+
+[[stage]]
+kind = "short_circuit"
+when = '(?m)writing image (sha256:[0-9a-fA-F]+)'
+unless = '(?i)\b(?:warn(?:ing)?|error)\b'
+emit = "docker build: ok ({0})"
+
+[[stage]]
+kind = "budget"
+max_lines = 150
+head = 20
+tail = 60
+context = 2
+
+[[tests]]
+name = "success collapses to the image id"
+exit = 0
+input = """
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 32B done
+#1 DONE 0.0s
+#2 [1/2] FROM alpine:3.20
+#2 CACHED
+#3 exporting to image
+#3 writing image sha256:abc123def456 done
+#3 naming to docker.io/library/demo:latest done
+#3 DONE 0.1s
+"""
+expected = "docker build: ok (sha256:abc123def456)\n"
+
+[[tests]]
+name = "failure keeps the failing step and Dockerfile line"
+exit = 1
+input = """
+#1 transferring dockerfile: 32B done
+#1 DONE 0.0s
+#2 [1/3] FROM alpine:3.20
+#2 CACHED
+#4 [3/3] RUN false
+#4 0.051 exec /bin/sh -c false
+#4 ERROR: process "/bin/sh -c false" did not complete successfully: exit code: 1
+------
+ > [3/3] RUN false:
+------
+Dockerfile:4
+--------------------
+   4 | >>> RUN false
+--------------------
+ERROR: failed to solve: process "/bin/sh -c false" did not complete successfully: exit code: 1
+"""
+expected_contains = ["#4 [3/3] RUN false", "Dockerfile:4", "ERROR: failed to solve"]
+expected_absent = ["CACHED", "transferring dockerfile"]
+
+[[tests]]
+name = "warning blocks the success collapse"
+exit = 0
+input = """
+#1 DONE 0.0s
+#2 writing image sha256:abc123def456 done
+#2 naming to docker.io/library/demo:latest done
+WARNING: FromAsCasing: FROM keyword casing does not match
+"""
+expected_contains = ["sha256:abc123def456", "naming to docker.io/library/demo:latest", "WARNING: FromAsCasing"]
+expected_absent = ["DONE"]
+
+[[tests]]
+name = "tiny input does not grow"
+exit = 0
+input = "ok\n"
+expected = "ok\n"

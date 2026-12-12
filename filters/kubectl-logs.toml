@@ -1,0 +1,38 @@
+schema_version = 2
+id = "kubectl-logs"
+description = "Fold repeated kubectl log lines and cap the head and tail. Follow mode is not wrapped."
+match = '^kubectl\s+logs\b'
+tool = "kubectl logs"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "dedup"
+mode = "global"
+min = 3
+
+[[stage]]
+kind = "budget"
+max_lines = 200
+head = 40
+tail = 120
+
+[[tests]]
+name = "success folds repeated lines"
+exit = 0
+input = "serving\nserving\nserving\nserving\nok\n"
+expected = "serving  (×4)\nok\n"
+
+[[tests]]
+name = "failure keeps the stack line"
+exit = 1
+input = "serving\npanic: boom\n\t/app/server.js:8 +0x2a\n"
+expected_contains = ["panic: boom", "/app/server.js:8"]
+
+[[tests]]
+name = "tiny input does not grow"
+exit = 0
+input = "serving\n"
+expected = "serving\n"

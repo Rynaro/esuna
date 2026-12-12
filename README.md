@@ -43,7 +43,10 @@ esuna rewrite -- ESUNA_DISABLED=1 cargo test
 esuna rewrite -- cargo test | grep ok
 esuna rewrite -- cargo test | wc -l
 esuna rewrite -- cargo test | tail && deploy
+esuna rewrite -- docker logs -f web
 ```
+
+A segment whose words include `-f`, `--follow`, `-w`, or `--watch` stays unwrapped. Execute buffers the child, so a follow or watch stream would not return. The check is the word, so `docker build -f`, `git diff -w`, and `rg -w` stay unwrapped as well.
 
 Prefix env on the command still rewrites the tool segment:
 
@@ -168,8 +171,18 @@ Built-in rules (from filter metadata):
 | git-diff | Strip ANSI from git diff and git show. Cap large diffs and keep hunk headers. | git-diff | git diff |
 | pkg | Drop package-install timing. Keep errors and the final summary. | drop, budget | npm install |
 | grep | Strip ANSI from rg and grep. Cap long match lists and keep failure lines. | grep | rg |
+| docker-build | Drop BuildKit progress. Keep the failing step, Dockerfile lines, and the image id. | strip_ansi, replace, drop, dedup, short_circuit, budget | docker build |
+| docker-ps | Squeeze docker ps, images, volume, and network tables. | strip_ansi, replace, budget | docker ps |
+| docker-logs | Fold repeated docker log lines and cap the head and tail. | strip_ansi, dedup, budget | docker logs |
+| docker-compose | Drop image-pull progress. Keep service status and errors. | strip_ansi, drop, dedup, budget | docker compose |
+| kubectl-get | Squeeze kubectl get tables and cap the row count. | strip_ansi, replace, budget | kubectl get |
+| kubectl-describe | Keep status, last state, exit code, and events. | strip_ansi, keep, dedup, budget | kubectl describe |
+| kubectl-logs | Fold repeated kubectl log lines and cap the head and tail. | strip_ansi, dedup, budget | kubectl logs |
+| kubectl-apply | Keep resource results, server errors, and rollout status. | strip_ansi, dedup, budget | kubectl apply |
+| terraform-plan | Drop refresh noise and unchanged attributes. Keep resource actions and the summary. | strip_ansi, drop, budget | terraform plan |
+| terraform-init | Collapse a successful init. Keep error text. | strip_ansi, drop, short_circuit | terraform init |
 
-**Match shapes** (illustrative): `cargo test` (optional toolchain prefix); `go test`; `pytest` or `python -m pytest`; `vitest` or `node --test`; `cargo build|check|clippy`, `go build`, `tsc`, `mypy`; `ruff`, `eslint`, `golangci-lint`; `git status`; `git log`; `git diff` or `git show`; `npm`/`pnpm`/`yarn` install and `cargo fetch`; `rg` or `grep`.
+**Match shapes** (illustrative): `cargo test` (optional toolchain prefix); `go test`; `pytest` or `python -m pytest`; `vitest` or `node --test`; `cargo build|check|clippy`, `go build`, `tsc`, `mypy`; `ruff`, `eslint`, `golangci-lint`; `git status`; `git log`; `git diff` or `git show`; `npm`/`pnpm`/`yarn` install and `cargo fetch`; `rg` or `grep`; `docker build` or `docker buildx build`; `docker ps`, `docker images`, `docker volume ls`, `docker network ls`; `docker logs`; `docker compose` or `docker-compose` `up|ps|logs|build|pull`; `kubectl get|describe|logs` and `kubectl apply|delete|rollout`; `terraform` or `tofu` `plan|apply` and `init|validate|fmt`.
 
 **Strategies**: `rust-test`, `go-test`, `pytest`, `node-test`, `compiler`, and `pkg` drop noisy lines and keep failures. `linter` strips ANSI and on exit 0 may emit `ok_line` or `{tool}: clean` unless a clean JSON array is smaller. `git-status` shortens a clean tree and drops hint lines. `git-log` keeps hash, date, and subject unless `-p`/`--patch` (then ANSI-strip only). `git-diff` and `grep` strip ANSI, then apply a budget. `lines` is keep/drop regex mode. Unknown strategy returns raw unless the filter sets `[budget]`.
 

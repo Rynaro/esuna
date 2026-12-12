@@ -1,0 +1,45 @@
+{
+  "name": "infra-flow",
+  "calls": [
+    {
+      "command": "docker build -t demo .",
+      "fixture": "tests/fixtures/docker-build-fail.txt"
+    },
+    {
+      "command": "docker ps",
+      "fixture": "tests/fixtures/docker-ps.txt"
+    },
+    {
+      "command": "docker logs web",
+      "fixture": "tests/fixtures/docker-logs.txt"
+    },
+    {
+      "command": "docker compose up -d",
+      "fixture": "tests/fixtures/docker-compose-fail.txt"
+    },
+    {
+      "command": "kubectl get pods",
+      "fixture": "tests/fixtures/kubectl-get.txt"
+    },
+    {
+      "command": "kubectl describe pod web",
+      "fixture": "tests/fixtures/kubectl-describe.txt"
+    },
+    {
+      "command": "kubectl logs web",
+      "fixture": "tests/fixtures/kubectl-logs.txt"
+    },
+    {
+      "command": "kubectl apply -f web.yaml",
+      "fixture": "tests/fixtures/kubectl-apply-fail.txt"
+    },
+    {
+      "command": "terraform plan",
+      "fixture": "tests/fixtures/terraform-plan.txt"
+    },
+    {
+      "command": "terraform init",
+      "fixture": "tests/fixtures/terraform-init.txt"
+    }
+  ]
+}

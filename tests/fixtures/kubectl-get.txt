@@ -1,0 +1,4 @@
+NAME   READY   STATUS    RESTARTS   AGE
+web    0/1     Running   5          2m
+api    1/1     Running   0          1d
+EXIT:0

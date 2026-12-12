@@ -1,0 +1,38 @@
+schema_version = 2
+id = "docker-logs"
+description = "Fold repeated docker log lines and cap the head and tail. Follow mode is not wrapped."
+match = '^docker\s+logs\b'
+tool = "docker logs"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "dedup"
+mode = "global"
+min = 3
+
+[[stage]]
+kind = "budget"
+max_lines = 200
+head = 40
+tail = 120
+
+[[tests]]
+name = "success folds repeated lines"
+exit = 0
+input = "ready\nready\nready\nready\nok\n"
+expected = "ready  (×4)\nok\n"
+
+[[tests]]
+name = "failure keeps the stack line"
+exit = 1
+input = "ready\npanic: boom\n\t/src/main.go:12 +0x2a\n"
+expected_contains = ["panic: boom", "/src/main.go:12"]
+
+[[tests]]
+name = "tiny input does not grow"
+exit = 0
+input = "ready\n"
+expected = "ready\n"

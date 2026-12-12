@@ -1,0 +1,43 @@
+schema_version = 2
+id = "docker-compose"
+description = "Drop image-pull progress. Keep service status, exit codes, and errors."
+match = '^docker[ -]compose\s+(?:up|ps|logs|build|pull)\b'
+tool = "docker compose"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "drop"
+patterns = [' (?:Pulling|Waiting|Downloading|Extracting|Pull complete|Download complete|Verifying Checksum)\b']
+
+[[stage]]
+kind = "dedup"
+mode = "global"
+min = 3
+
+[[stage]]
+kind = "budget"
+max_lines = 200
+head = 40
+tail = 120
+
+[[tests]]
+name = "success drops pull progress"
+exit = 0
+input = " web Pulling\n ab12 Waiting\n ab12 Downloading\n Container web Started\n"
+expected = " Container web Started\n"
+
+[[tests]]
+name = "failure keeps the exit code and error"
+exit = 1
+input = " web Pulling\n ab12 Waiting\n web-1 exited with code 1\nError: service web failed to start\n"
+expected_contains = ["web-1 exited with code 1", "Error: service web failed to start"]
+expected_absent = ["Pulling", "Waiting"]
+
+[[tests]]
+name = "tiny input does not grow"
+exit = 0
+input = "web started\n"
+expected = "web started\n"

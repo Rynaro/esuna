@@ -1,0 +1,55 @@
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 32B done
+#1 DONE 0.0s
+#2 [2/22] FROM alpine:3.20
+#2 CACHED
+#3 [3/22] FROM alpine:3.20
+#3 CACHED
+#4 [4/22] FROM alpine:3.20
+#4 CACHED
+#5 [5/22] FROM alpine:3.20
+#5 CACHED
+#6 [6/22] FROM alpine:3.20
+#6 CACHED
+#7 [7/22] FROM alpine:3.20
+#7 CACHED
+#8 [8/22] FROM alpine:3.20
+#8 CACHED
+#9 [9/22] FROM alpine:3.20
+#9 CACHED
+#10 [10/22] FROM alpine:3.20
+#10 CACHED
+#11 [11/22] FROM alpine:3.20
+#11 CACHED
+#12 [12/22] FROM alpine:3.20
+#12 CACHED
+#13 [13/22] FROM alpine:3.20
+#13 CACHED
+#14 [14/22] FROM alpine:3.20
+#14 CACHED
+#15 [15/22] FROM alpine:3.20
+#15 CACHED
+#16 [16/22] FROM alpine:3.20
+#16 CACHED
+#17 [17/22] FROM alpine:3.20
+#17 CACHED
+#18 [18/22] FROM alpine:3.20
+#18 CACHED
+#19 [19/22] FROM alpine:3.20
+#19 CACHED
+#20 [20/22] FROM alpine:3.20
+#20 CACHED
+#21 [21/22] FROM alpine:3.20
+#21 CACHED
+#4 [3/3] RUN false
+#4 0.051 exec /bin/sh -c false
+#4 ERROR: process "/bin/sh -c false" did not complete successfully: exit code: 1
+------
+ > [3/3] RUN false:
+------
+Dockerfile:4
+--------------------
+   4 | >>> RUN false
+--------------------
+ERROR: failed to solve: process "/bin/sh -c false" did not complete successfully: exit code: 1
+EXIT:1

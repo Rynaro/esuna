@@ -239,6 +239,9 @@ fn wrap_segment(segment: &str, pipes: u8, op_after: &str, filters: &[Filter]) ->
 fn wrap_plain(segment: &str, filters: &[Filter]) -> Option<String> {
     let at = command_at(segment)?;
     let command = &segment[at..];
+    if stream_denied(command) {
+        return None;
+    }
     if !filters
         .iter()
         .any(|filter| filter.pattern.is_match(command.trim()))
@@ -258,6 +261,9 @@ fn wrap_pipeline(segment: &str, filters: &[Filter]) -> Option<String> {
     let parsed = parse_shaper(shaper)?;
     let at = command_at(stage)?;
     let command = &stage[at..];
+    if stream_denied(command) {
+        return None;
+    }
     let filter = filters
         .iter()
         .find(|filter| filter.pattern.is_match(command.trim()))?;
@@ -270,6 +276,21 @@ fn wrap_pipeline(segment: &str, filters: &[Filter]) -> Option<String> {
         posix_single_quote(shaper),
         command
     ))
+}
+
+/// Execute buffers the child, so a follow or watch flag would never flush.
+/// The check is the word itself (`-f`, `--follow`, `-w`, `--watch`).
+fn stream_denied(command: &str) -> bool {
+    words(command).into_iter().any(|(start, end)| {
+        let word = bare_word(&command[start..end]);
+        is_stream_flag(word)
+    })
+}
+
+fn is_stream_flag(word: &str) -> bool {
+    matches!(word, "-f" | "-w" | "--follow" | "--watch")
+        || word.starts_with("--follow=")
+        || word.starts_with("--watch=")
 }
 
 fn command_at(segment: &str) -> Option<usize> {
@@ -632,5 +653,36 @@ mod tests {
     #[test]
     fn does_not_wrap_twice() {
         assert_eq!(rw("esuna cargo test"), None);
+    }
+
+    #[test]
+    fn streaming_denylist_leaves_follow_and_watch_unwrapped() {
+        assert_eq!(rw("docker logs -f web"), None);
+        assert_eq!(rw("docker logs --follow web"), None);
+        assert_eq!(rw("docker logs --follow=true web"), None);
+        assert_eq!(rw("kubectl logs -f web"), None);
+        assert_eq!(rw("kubectl get pods -w"), None);
+        assert_eq!(rw("kubectl get pods --watch"), None);
+        assert_eq!(rw("kubectl get pods --watch=true"), None);
+        assert_eq!(rw("docker logs -f web | head"), None);
+        assert_eq!(rw("docker build -f Dockerfile ."), None);
+        assert_eq!(rw("git diff -w"), None);
+        assert_eq!(rw("docker logs web"), Some("esuna docker logs web".into()));
+        assert_eq!(
+            rw("kubectl logs web"),
+            Some("esuna kubectl logs web".into())
+        );
+        assert_eq!(
+            rw("kubectl get pods"),
+            Some("esuna kubectl get pods".into())
+        );
+        assert_eq!(
+            rw("docker build -t demo ."),
+            Some("esuna docker build -t demo .".into())
+        );
+        assert_eq!(
+            rw("docker logs web && kubectl get pods -w"),
+            Some("esuna docker logs web && kubectl get pods -w".into())
+        );
     }
 }

@@ -1,0 +1,66 @@
+schema_version = 2
+id = "terraform-plan"
+description = "Drop state refresh and unchanged attributes. Keep every resource action, the plan summary, and error text."
+match = '^(?:terraform|tofu)\s+(?:plan|apply)\b'
+tool = "terraform plan"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "drop"
+patterns = [
+  'Refreshing state\.\.\.',
+  ': Reading\.\.\.',
+  'Read complete after',
+  '^ {8,}[A-Za-z0-9_]',
+  '^ {8,}"',
+]
+
+[[stage]]
+kind = "budget"
+max_lines = 480
+head = 400
+tail = 80
+
+[[tests]]
+name = "success keeps the action header and summary"
+exit = 0
+input = """
+aws_instance.web: Refreshing state...
+data.aws_ami.web: Reading...
+data.aws_ami.web: Read complete after 0s
+  # aws_instance.web will be created
+  + resource "aws_instance" "web" {
+      + ami = "local"
+        id = "local"
+    }
+Plan: 1 to add, 0 to change, 0 to destroy.
+"""
+expected = """
+  # aws_instance.web will be created
+  + resource "aws_instance" "web" {
+      + ami = "local"
+    }
+Plan: 1 to add, 0 to change, 0 to destroy.
+"""
+
+[[tests]]
+name = "failure keeps the error block"
+exit = 1
+input = """
+data.aws_ami.web: Reading...
+data.aws_ami.web: Read complete after 1s
+Error: Invalid reference
+
+  on main.tf line 4, in resource "aws_instance" "web":
+"""
+expected_contains = ["Error: Invalid reference", "main.tf line 4"]
+expected_absent = ["Reading...", "Read complete"]
+
+[[tests]]
+name = "tiny input does not grow"
+exit = 0
+input = "Apply complete! Resources: 1 added, 0 changed, 0 destroyed.\n"
+expected = "Apply complete! Resources: 1 added, 0 changed, 0 destroyed.\n"

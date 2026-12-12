@@ -1,0 +1,633 @@
+Terraform will perform the following actions:
+
+Warning: This plan is a dry run
+
+No changes are being applied.
+
+aws_instance.item_00: Refreshing state...
+aws_instance.item_01: Refreshing state...
+aws_instance.item_02: Refreshing state...
+aws_instance.item_03: Refreshing state...
+aws_instance.item_04: Refreshing state...
+aws_instance.item_05: Refreshing state...
+aws_instance.item_06: Refreshing state...
+aws_instance.item_07: Refreshing state...
+aws_instance.item_08: Refreshing state...
+aws_instance.item_09: Refreshing state...
+aws_instance.item_10: Refreshing state...
+aws_instance.item_11: Refreshing state...
+aws_instance.item_12: Refreshing state...
+aws_instance.item_13: Refreshing state...
+aws_instance.item_14: Refreshing state...
+aws_instance.item_15: Refreshing state...
+aws_instance.item_16: Refreshing state...
+aws_instance.item_17: Refreshing state...
+aws_instance.item_18: Refreshing state...
+aws_instance.item_19: Refreshing state...
+aws_instance.item_20: Refreshing state...
+aws_instance.item_21: Refreshing state...
+aws_instance.item_22: Refreshing state...
+aws_instance.item_23: Refreshing state...
+aws_instance.item_24: Refreshing state...
+aws_instance.item_25: Refreshing state...
+aws_instance.item_26: Refreshing state...
+aws_instance.item_27: Refreshing state...
+aws_instance.item_28: Refreshing state...
+aws_instance.item_29: Refreshing state...
+aws_instance.item_30: Refreshing state...
+aws_instance.item_31: Refreshing state...
+aws_instance.item_32: Refreshing state...
+aws_instance.item_33: Refreshing state...
+aws_instance.item_34: Refreshing state...
+aws_instance.item_35: Refreshing state...
+aws_instance.item_36: Refreshing state...
+aws_instance.item_37: Refreshing state...
+aws_instance.item_38: Refreshing state...
+aws_instance.item_39: Refreshing state...
+data.aws_ami.item_00: Reading...
+data.aws_ami.item_00: Read complete after 0s
+data.aws_ami.item_01: Reading...
+data.aws_ami.item_01: Read complete after 0s
+data.aws_ami.item_02: Reading...
+data.aws_ami.item_02: Read complete after 0s
+data.aws_ami.item_03: Reading...
+data.aws_ami.item_03: Read complete after 0s
+data.aws_ami.item_04: Reading...
+data.aws_ami.item_04: Read complete after 0s
+data.aws_ami.item_05: Reading...
+data.aws_ami.item_05: Read complete after 0s
+data.aws_ami.item_06: Reading...
+data.aws_ami.item_06: Read complete after 0s
+data.aws_ami.item_07: Reading...
+data.aws_ami.item_07: Read complete after 0s
+  # aws_instance.item_00 will be created
+  + resource "aws_instance" "item_00" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_01 will be created
+  + resource "aws_instance" "item_01" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_02 will be created
+  + resource "aws_instance" "item_02" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_03 will be created
+  + resource "aws_instance" "item_03" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_04 will be created
+  + resource "aws_instance" "item_04" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_05 will be created
+  + resource "aws_instance" "item_05" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_06 will be created
+  + resource "aws_instance" "item_06" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_07 will be created
+  + resource "aws_instance" "item_07" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_08 will be created
+  + resource "aws_instance" "item_08" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_09 will be created
+  + resource "aws_instance" "item_09" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_10 will be created
+  + resource "aws_instance" "item_10" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_11 will be created
+  + resource "aws_instance" "item_11" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_12 will be created
+  + resource "aws_instance" "item_12" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_13 will be created
+  + resource "aws_instance" "item_13" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_14 will be created
+  + resource "aws_instance" "item_14" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_15 will be created
+  + resource "aws_instance" "item_15" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_16 will be created
+  + resource "aws_instance" "item_16" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_17 will be created
+  + resource "aws_instance" "item_17" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_18 will be created
+  + resource "aws_instance" "item_18" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_19 will be created
+  + resource "aws_instance" "item_19" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_20 will be created
+  + resource "aws_instance" "item_20" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_21 will be created
+  + resource "aws_instance" "item_21" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_22 will be created
+  + resource "aws_instance" "item_22" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_23 will be created
+  + resource "aws_instance" "item_23" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_24 will be created
+  + resource "aws_instance" "item_24" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_25 will be created
+  + resource "aws_instance" "item_25" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_26 will be created
+  + resource "aws_instance" "item_26" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_27 will be created
+  + resource "aws_instance" "item_27" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_28 will be created
+  + resource "aws_instance" "item_28" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_29 will be created
+  + resource "aws_instance" "item_29" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_30 will be updated in-place
+  ~ resource "aws_instance" "item_30" {
+      ~ instance_type = "small" -> "large"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_31 will be updated in-place
+  ~ resource "aws_instance" "item_31" {
+      ~ instance_type = "small" -> "large"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_32 will be updated in-place
+  ~ resource "aws_instance" "item_32" {
+      ~ instance_type = "small" -> "large"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_33 will be updated in-place
+  ~ resource "aws_instance" "item_33" {
+      ~ instance_type = "small" -> "large"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_34 will be destroyed
+  - resource "aws_instance" "item_34" {
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_35 will be destroyed
+  - resource "aws_instance" "item_35" {
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_36 must be replaced
+  -/+ resource "aws_instance" "item_36" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+  # aws_instance.item_37 must be replaced
+  -/+ resource "aws_instance" "item_37" {
+      + ami = "local"
+        id = "local"
+        name = "local"
+        zone = "local"
+        size = "local"
+        role = "local"
+        team = "local"
+        cost = "local"
+        owner = "local"
+        env = "local"
+        tier = "local"
+          "Name" = "web"
+    }
+
+Plan: 30 to add, 4 to change, 2 to destroy.
+EXIT:0

@@ -1,0 +1,55 @@
+schema_version = 2
+id = "terraform-init"
+description = "Collapse a successful init, validate, or fmt. Keep error text and drop provider download chatter."
+match = '^(?:terraform|tofu)\s+(?:init|validate|fmt)\b'
+tool = "terraform init"
+ok_line = "init: ok"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "drop"
+patterns = [
+  '^Initializing ',
+  '^- (?:Finding|Installing|Installed|Using previously-installed) ',
+]
+
+[[stage]]
+kind = "short_circuit"
+when = '(?m)(?:successfully initialized|The configuration is valid\.)'
+unless = '(?i)\berror\b'
+emit = "init: ok"
+
+[[tests]]
+name = "success collapses provider chatter"
+exit = 0
+input = """
+Initializing the backend...
+Initializing provider plugins...
+- Finding hashicorp/aws versions matching \"~> 5.0\"...
+- Installing hashicorp/aws v5.31.0...
+- Installed hashicorp/aws v5.31.0 (signed by HashiCorp)
+Terraform has been successfully initialized!
+"""
+expected = "init: ok\n"
+
+[[tests]]
+name = "failure keeps the provider error"
+exit = 1
+input = """
+Initializing provider plugins...
+- Finding hashicorp/null versions matching \"9.9.9\"...
+Error: Failed to query available provider packages
+
+Could not retrieve the list of available versions
+"""
+expected_contains = ["Error: Failed to query available provider packages", "Could not retrieve the list of available versions"]
+expected_absent = ["Finding", "Initializing"]
+
+[[tests]]
+name = "tiny input does not grow"
+exit = 0
+input = "ok\n"
+expected = "ok\n"

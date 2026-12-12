@@ -26,3 +26,20 @@ Language-toolchain fixtures. Synthetic, shaped like the tool's failure output. N
 | `tsc-fail.txt`, `tsc-ok.txt` | synthetic | tsc | 2026-12-12 |
 | `pytest-ra.txt` | synthetic | pytest -ra | 2026-12-12 |
 | `npm-audit-fail.txt`, `npm-install-ok.txt` | synthetic | npm audit / npm install | 2026-12-12 |
+
+# --- 7b ---
+
+Container and infrastructure fixtures. The Docker daemon was not running (client 29.8.0) and kubectl 1.36.1 had no context, so these are hand-authored from the documented BuildKit, Docker CLI, kubectl, and Terraform text formats. They do not back README savings numbers.
+
+| File | Origin | Tool | Date |
+|------|--------|------|------|
+| `docker-build-fail.txt` | hand-authored | Docker BuildKit progress (client 29.8.0; daemon unavailable) | 2026-12-12 |
+| `docker-ps.txt` | hand-authored | `docker ps` table (client 29.8.0; daemon unavailable) | 2026-12-12 |
+| `docker-logs.txt` | hand-authored | `docker logs` (client 29.8.0; daemon unavailable) | 2026-12-12 |
+| `docker-compose-fail.txt` | hand-authored | `docker compose up` (client 29.8.0; daemon unavailable) | 2026-12-12 |
+| `kubectl-get.txt` | hand-authored | `kubectl get pods` (client v1.36.1; no cluster) | 2026-12-12 |
+| `kubectl-describe.txt` | hand-authored | `kubectl describe pod` CrashLoopBackOff (client v1.36.1; no cluster) | 2026-12-12 |
+| `kubectl-logs.txt` | hand-authored | `kubectl logs` (client v1.36.1; no cluster) | 2026-12-12 |
+| `kubectl-apply-fail.txt` | hand-authored | `kubectl apply` server error (client v1.36.1; no cluster) | 2026-12-12 |
+| `terraform-plan.txt` | hand-authored | Terraform plan text (terraform not installed) | 2026-12-12 |
+| `terraform-init.txt` | hand-authored | Terraform init text (terraform not installed) | 2026-12-12 |

@@ -1,0 +1,38 @@
+schema_version = 2
+id = "kubectl-apply"
+description = "Keep per-resource results, server errors, and rollout status. Fold repeats."
+match = '^kubectl\s+(?:apply|delete|rollout)\b'
+tool = "kubectl apply"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "dedup"
+mode = "global"
+min = 3
+
+[[stage]]
+kind = "budget"
+max_lines = 120
+head = 40
+tail = 80
+
+[[tests]]
+name = "success folds repeated results"
+exit = 0
+input = "deployment.apps/web configured\ndeployment.apps/web configured\ndeployment.apps/web configured\nservice/web unchanged\n"
+expected = "deployment.apps/web configured  (×3)\nservice/web unchanged\n"
+
+[[tests]]
+name = "failure keeps the server error"
+exit = 1
+input = "Error from server (Invalid): error when creating \"web.yaml\"\n"
+expected = "Error from server (Invalid): error when creating \"web.yaml\"\n"
+
+[[tests]]
+name = "tiny input does not grow"
+exit = 0
+input = "service/web unchanged\n"
+expected = "service/web unchanged\n"

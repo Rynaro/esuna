@@ -288,6 +288,17 @@ const BUILTIN_IDS: &[&str] = &[
     "jest",
     "go-vet",
     "tsc",
+    // --- 7b ---
+    "docker-build",
+    "docker-ps",
+    "docker-logs",
+    "docker-compose",
+    "kubectl-get",
+    "kubectl-describe",
+    "kubectl-logs",
+    "kubectl-apply",
+    "terraform-plan",
+    "terraform-init",
 ];
 
 const BUILTIN_SOURCES: &[(&str, &str)] = &[
@@ -354,6 +365,47 @@ const BUILTIN_SOURCES: &[(&str, &str)] = &[
         include_str!("../filters/go-vet.toml"),
     ),
     ("filters/tsc.toml", include_str!("../filters/tsc.toml")),
+    // --- 7b ---
+    (
+        "filters/docker-build.toml",
+        include_str!("../filters/docker-build.toml"),
+    ),
+    (
+        "filters/docker-ps.toml",
+        include_str!("../filters/docker-ps.toml"),
+    ),
+    (
+        "filters/docker-logs.toml",
+        include_str!("../filters/docker-logs.toml"),
+    ),
+    (
+        "filters/docker-compose.toml",
+        include_str!("../filters/docker-compose.toml"),
+    ),
+    (
+        "filters/kubectl-get.toml",
+        include_str!("../filters/kubectl-get.toml"),
+    ),
+    (
+        "filters/kubectl-describe.toml",
+        include_str!("../filters/kubectl-describe.toml"),
+    ),
+    (
+        "filters/kubectl-logs.toml",
+        include_str!("../filters/kubectl-logs.toml"),
+    ),
+    (
+        "filters/kubectl-apply.toml",
+        include_str!("../filters/kubectl-apply.toml"),
+    ),
+    (
+        "filters/terraform-plan.toml",
+        include_str!("../filters/terraform-plan.toml"),
+    ),
+    (
+        "filters/terraform-init.toml",
+        include_str!("../filters/terraform-init.toml"),
+    ),
 ];
 
 pub fn is_builtin_text(text: &str) -> bool {

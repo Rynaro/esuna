@@ -1,0 +1,72 @@
+schema_version = 2
+id = "kubectl-describe"
+description = "Keep pod identity, status, last state, exit code, and events. Drop label and annotation values."
+match = '^kubectl\s+describe\b'
+tool = "kubectl describe"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+
+[[stage]]
+kind = "keep"
+patterns = [
+  '^Name:\s',
+  '^Namespace:\s',
+  '^Status:\s',
+  '^Node:\s',
+  '^Containers:',
+  '^Conditions:',
+  '^Events:',
+  'Last State:',
+  'Exit Code:',
+  'Restart Count:',
+  'State:',
+  'Reason:',
+  '^  Warning\b',
+  '^  Normal\b',
+  '^Error\b',
+  'CrashLoopBackOff',
+]
+
+[[stage]]
+kind = "dedup"
+mode = "consecutive"
+min = 3
+
+[[stage]]
+kind = "budget"
+max_lines = 160
+head = 80
+tail = 80
+
+[[tests]]
+name = "crashloop keeps last state exit code and events"
+exit = 0
+input = """
+Name:         web
+Status:       Running
+Labels:       app=web
+              label-01=web
+    State:          Waiting
+      Reason:       CrashLoopBackOff
+    Last State:     Terminated
+      Reason:       Error
+      Exit Code:    1
+Events:
+  Warning  BackOff  Back-off restarting failed container
+"""
+expected_contains = ["Last State:", "Exit Code:", "Events:", "CrashLoopBackOff", "Warning"]
+expected_absent = ["label-01=web"]
+
+[[tests]]
+name = "failure keeps the server error"
+exit = 1
+input = "Error from server (NotFound): pods \"missing\" not found\n"
+expected = "Error from server (NotFound): pods \"missing\" not found\n"
+
+[[tests]]
+name = "tiny input does not grow"
+exit = 0
+input = "Name: web\n"
+expected = "Name: web\n"

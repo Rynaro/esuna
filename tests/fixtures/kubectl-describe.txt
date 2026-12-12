@@ -1,0 +1,39 @@
+Name:         web
+Namespace:    default
+Status:       Running
+Labels:       app=web
+              label-01=web
+              label-02=web
+              label-03=web
+              label-04=web
+              label-05=web
+              label-06=web
+              label-07=web
+              label-08=web
+              label-09=web
+              label-10=web
+              label-11=web
+              label-12=web
+              label-13=web
+              label-14=web
+              label-15=web
+              label-16=web
+Annotations:  note=demo
+Containers:
+  web:
+    State:          Waiting
+      Reason:       CrashLoopBackOff
+    Last State:     Terminated
+      Reason:       Error
+      Exit Code:    1
+    Ready:          False
+    Restart Count:  6
+Conditions:
+  Type    Status
+  Ready   False
+Events:
+  Type     Reason   Age   Message
+  Warning  BackOff  1m  kubelet  Back-off restarting failed container
+  Warning  BackOff  1m  kubelet  Back-off restarting failed container
+  Warning  BackOff  1m  kubelet  Back-off restarting failed container
+EXIT:0

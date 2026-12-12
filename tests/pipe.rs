@@ -277,6 +277,16 @@ fn fixture_case(name: &str) -> (&'static str, &'static str) {
         "go-vet-fail.txt" | "go-vet-ok.txt" => ("go-vet", "go vet"),
         "npm-audit-fail.txt" | "npm-install-ok.txt" => ("pkg", "npm install"),
         "pytest-ra.txt" => ("pytest", "pytest -ra"),
+        "docker-build-fail.txt" => ("docker-build", "docker build"),
+        "docker-ps.txt" => ("docker-ps", "docker ps"),
+        "docker-logs.txt" => ("docker-logs", "docker logs web"),
+        "docker-compose-fail.txt" => ("docker-compose", "docker compose up"),
+        "kubectl-get.txt" => ("kubectl-get", "kubectl get pods"),
+        "kubectl-describe.txt" => ("kubectl-describe", "kubectl describe pod web"),
+        "kubectl-logs.txt" => ("kubectl-logs", "kubectl logs web"),
+        "kubectl-apply-fail.txt" => ("kubectl-apply", "kubectl apply -f web.yaml"),
+        "terraform-plan.txt" => ("terraform-plan", "terraform plan"),
+        "terraform-init.txt" => ("terraform-init", "terraform init"),
         other => panic!("no pipe case for {other}"),
     }
 }
