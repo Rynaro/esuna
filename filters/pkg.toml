@@ -10,6 +10,11 @@ kind = "drop"
 patterns = ['^\s*npm timing', '^\s*npm http', '^\s*npm notice', 'idealTree', 'reify:']
 
 [[stage]]
+kind = "short_circuit"
+when = '(?s)\A\s*\z'
+emit = "npm install: ok"
+
+[[stage]]
 kind = "budget"
 max_lines = 400
 head = 60
@@ -23,3 +28,15 @@ name = "keeps the error"
 exit = 1
 input = "npm timing idealTree\nnpm error code E404\nadded 1 package\n"
 expected = "npm error code E404\nadded 1 package\n"
+
+[[tests]]
+name = "all noise becomes ok"
+exit = 0
+input = "npm timing idealTree\nnpm http fetch\n"
+expected = "npm install: ok\n"
+
+[[tests]]
+name = "keeps a summary line"
+exit = 0
+input = "npm timing idealTree\nadded 3 packages\n"
+expected = "added 3 packages\n"

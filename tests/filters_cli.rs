@@ -138,5 +138,8 @@ fn list_json_includes_origin_and_stage_kinds() {
     assert_eq!(git["origin"], "builtin");
     assert_eq!(git["file"], "filters/git-status.toml");
     let pkg = rows.iter().find(|row| row["id"] == "pkg").unwrap();
-    assert_eq!(pkg["stages"], serde_json::json!(["drop", "budget"]));
+    assert_eq!(
+        pkg["stages"],
+        serde_json::json!(["drop", "short_circuit", "budget"])
+    );
 }
