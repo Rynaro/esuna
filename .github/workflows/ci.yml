@@ -28,6 +28,7 @@ jobs:
       - run: cargo run --locked --quiet -- eval --suite evals/scenarios --runs evals/runs --pricing evals/pricing.toml --fail-on-regression
         env:
           ESUNA_RECALL_DIR: ${{ runner.temp }}/esuna-recall
+      - run: cargo test --release --locked -- --ignored hook_latency
 
   msrv:
     runs-on: ubuntu-latest

@@ -93,6 +93,16 @@ xychart-beta
 | `tests/fixtures/git-diff-color.txt` | 39 | 26 |
 | `tests/fixtures/rg-color.txt` | 19 | 4 |
 
+## Install, history, and drafts
+
+`esuna init` merges one fail-open hook per host. It recognizes its own entries by a command containing `esuna hook` and leaves every other entry untouched. `--dry-run` prints unified diffs and writes nothing. The first write copies the previous file to `<file>.esuna.bak` once. Hook paths and the OpenCode plugin directory are in [docs/HOOKS.md](docs/HOOKS.md).
+
+A filtered run then appends one history row: command class (`cargo test`, not the arguments), filter id, exit, wall time, byte counts, estimated tokens, whether the run was lossy, a recall hash, and a hash of the working directory. The database does not store arguments, paths, or output text. `ESUNA_HISTORY=0` writes no database. `ESUNA_DATA_DIR` selects the directory (the file is `esuna.db`); the default is `~/.local/share/esuna/esuna.db`. A corrupt or unreadable database does not change the command's output or exit code. `esuna hook` and `esuna rewrite` do not open it.
+
+`esuna gain` prints those estimates with the counts they come from. Estimated tokens are `ceil(bytes/4)`, **not a provider bill**. Recall rate is recalls divided by lossy runs, shown as both numbers.
+
+`esuna discover` reads Claude Code and Codex session logs for commands no loaded filter matches. `esuna learn "<class>"` writes a schema 2 draft under `.esuna/filters/` and does not trust it. Review the file, then run `esuna filters check` and `esuna trust` yourself.
+
 ## Boundaries
 
 Esuna rewrites matched command segments and does not widen host permissions. Claude returns `updatedInput` and omits `permissionDecision`. Cursor returns `permission: "ask"` and never `allow`. Codex returns `permissionDecision: "allow"` only when every wrapped segment is read-only and no host deny or ask rule matches the original command; otherwise it prints nothing. `ESUNA_CODEX_AUTO_ALLOW=0` turns that allow off. A segment with exactly one `| head`, `| tail`, or `| grep` is rewritten to `esuna --then '<shaper>' <tool>` when that tool already matches a filter. `grep` is wrapped only when the filter cannot drop lines. `git diff`, `rg`/`grep`, and `lines` filters that drop nothing stay in that set: a grep pipe receives ANSI-stripped text with the budget turned off, so a cap cannot hide a match. `head` and `tail` see the budgeted body. The segment stays untouched when there is more than one pipe, the consumer is something else (`wc`, `less`, `sort`, …), the shaper uses a rejected flag (`tail -f`, `grep -q`), or the next operator is `&&` or `||` (a propagated upstream failure would change control flow). The whole command stays untouched when it mentions `PIPESTATUS` or an earlier segment is `set -o pipefail`. `esuna --then` runs the tool, feeds the filtered stdout to the shaper without a shell, and by default exits with the tool's status when that status is non-zero (`ESUNA_PIPE_STATUS=shell` keeps the shaper's status). The recall pointer is written to stderr so the shaper cannot drop it. Set `ESUNA_DISABLED=1` to skip wrapping. Hook scripts and the OpenCode plugin use `ESUNA_BIN` when that path is executable; otherwise `esuna` on `PATH`. A missing binary, or any hook error, exits **0** with empty stdout. Details and the host-doc citations are in [docs/HOOKS.md](docs/HOOKS.md).
@@ -112,6 +122,11 @@ Esuna rewrites matched command segments and does not widen host permissions. Cla
 | `esuna filters test\|check\|list\|which\|run` | Exercise filter files. `esuna filter` is the same command. See `docs/FILTERS.md`. |
 | `esuna eval <session.json>` | Replay one session fixture |
 | `esuna eval --suite <dir> --runs <dir> --pricing <file>` | Replay the suite and compare recorded runs |
+| `esuna init [--agent all]` | Install host hooks. `--project` is the default. `--global`, `--dry-run`, `--uninstall`, `--yes` |
+| `esuna gain [--since 7d]` | Runs, estimated tokens, and recall rate. `--by filter\|command\|project`, `--json` |
+| `esuna discover` | Unmatched commands from host session logs |
+| `esuna learn <class>` | Write an untrusted filter draft under `.esuna/filters/` |
+| `esuna history clear` | Delete history rows. `prune --older-than 90d` drops old rows |
 | `-h` / `--help`, `-V` / `--version` | Help or `esuna <version>` |
 
 `esuna hook opencode -- <command>` is used when the host passes a command argument (OpenCode plugin).

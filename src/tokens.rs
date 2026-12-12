@@ -1,10 +1,11 @@
 /// Local backstop only. Not a provider bill.
 pub fn estimate_tokens(text: &str) -> usize {
-    if text.is_empty() {
-        0
-    } else {
-        (text.len() as f64 / 4.0).ceil() as usize
-    }
+    estimate_token_len(text.len())
+}
+
+/// `ceil(bytes / 4)`. Same rule as [`estimate_tokens`]. Not a provider bill.
+pub fn estimate_token_len(bytes: usize) -> usize {
+    bytes.div_ceil(4)
 }
 
 #[cfg(test)]

@@ -1,0 +1,14 @@
+{"type":"assistant","timestamp":"2026-12-11T15:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_docker_1","name":"Bash","input":{"command":"docker build ."}}]}}
+{"type":"user","timestamp":"2026-12-11T15:00:01.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_docker_1","content":"progress tick 7\nprogress tick 11\nkept marker\nerror: disk full\n"}]}}
+{"type":"assistant","timestamp":"2026-12-11T15:02:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_docker_2","name":"Bash","input":{"command":"docker build ."}}]}}
+{"type":"user","timestamp":"2026-12-11T15:02:01.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_docker_2","content":"progress tick 7\nprogress tick 11\nkept marker\nerror: disk full\n"}]}}
+{"type":"assistant","timestamp":"2026-12-11T15:03:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_cargo","name":"Bash","input":{"command":"cargo test --lib"}}]}}
+{"type":"user","timestamp":"2026-12-11T15:03:01.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_cargo","content":"test result: ok\n"}]}}
+{"type":"assistant","timestamp":"2026-12-11T15:03:30.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_helm_1","name":"Bash","input":{"command":"helm upgrade ."}}]}}
+{"type":"user","timestamp":"2026-12-11T15:03:31.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_helm_1","content":"progress tick 7\nprogress tick 11\nkept marker\nerror: disk full\n"}]}}
+{"type":"assistant","timestamp":"2026-12-11T15:03:40.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_helm_2","name":"Bash","input":{"command":"helm upgrade ."}}]}}
+{"type":"user","timestamp":"2026-12-11T15:03:41.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_helm_2","content":"progress tick 7\nprogress tick 11\nkept marker\nerror: disk full\n"}]}}
+{"type":"assistant","timestamp":"2026-12-11T15:04:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_echo","name":"Bash","input":{"command":"echo hello"}}]}}
+{"type":"user","timestamp":"2026-12-11T15:04:01.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_echo","content":"hello\n"}]}}
+not-json {
+{"type":"system","subtype":"ignored"}

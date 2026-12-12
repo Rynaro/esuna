@@ -3,17 +3,27 @@
 
 mod ansi;
 pub mod budget;
+mod cmd_discover;
 mod cmd_eval_suite;
 mod cmd_filters;
+mod cmd_gain;
+mod cmd_history;
+mod cmd_init;
+mod cmd_learn;
 mod cmd_trust;
 mod config;
+mod db;
+mod discover;
 mod dsl;
 pub mod eval;
 mod exec;
 mod filters;
 mod guard;
+mod history;
 mod hook;
 mod hostrules;
+mod init;
+mod learn;
 mod pipe;
 mod recall;
 pub mod redact;
@@ -61,6 +71,11 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
         "hook" => cmd_hook(&args[1..]),
         "filters" | "filter" => cmd_filters::cmd_filters(&args[1..]),
         "eval" => cmd_eval(&args[1..]),
+        "init" => cmd_init::cmd_init(&args[1..]),
+        "gain" => cmd_gain::cmd_gain(&args[1..]),
+        "discover" => cmd_discover::cmd_discover(&args[1..]),
+        "learn" => cmd_learn::cmd_learn(&args[1..]),
+        "history" => cmd_history::cmd_history(&args[1..]),
         "--then" => Ok(cmd_then(&args[1..])),
         other if other.starts_with('-') => Err(format!("unknown flag {other}")),
         _ => Ok(execute(
@@ -138,6 +153,12 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let mut stdout = std::io::stdout().lock();
     use std::io::Write;
     stdout.write_all(&bytes).map_err(|err| err.to_string())?;
+    if let Some(hash) = recall::archive_hash(&path) {
+        if let Some(dir) = path.parent() {
+            let _origin = recall::originating_filter(dir, &hash);
+        }
+        history::record_recall(&hash, "recall");
+    }
     Ok(0)
 }
 
@@ -285,9 +306,18 @@ esuna {version} — filter agent command output
   esuna eval --suite <dir> --runs <dir> --pricing <file>
                                  compare recorded runs across scenarios
                                  --fail-on-regression exits 2 on a regression
+  esuna init [--agent all]       install host hooks (--project is the default)
+                                 --global --dry-run --uninstall --yes
+  esuna gain [--since 7d]        local token estimates and recall rate
+                                 --by filter|command|project --json
+  esuna discover                 unmatched commands from host session logs
+  esuna learn <class>            draft an untrusted .esuna filter
+  esuna history clear            delete history rows
+  esuna history prune --older-than 90d
 
 ESUNA_DISABLED=1 on a command skips wrapping.
 ESUNA_RECALL_DIR sets the archive directory.
+ESUNA_DATA_DIR sets the history directory. ESUNA_HISTORY=0 writes no database.
 ESUNA_PIPE_STATUS=shell keeps the shaper exit code. The default reports a non-zero tool status.
 A rewritten command is not auto-approved. Claude omits permissionDecision.
 Cursor answers ask, never allow. Codex answers allow only for a read-only

@@ -178,6 +178,9 @@ pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Pa
             pointer: None,
         };
     };
+    if let Some(hash) = recall::archive_hash(&stored.path) {
+        let _ = recall::note_origin(dir, &hash, &filter.id);
+    }
     let pointer = recall::pointer(&stored, ctx.exit_code);
     let shown = with_pointer(&body, &pointer);
     if crate::tokens::estimate_tokens(&shown) > crate::tokens::estimate_tokens(raw) {

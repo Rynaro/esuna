@@ -1,15 +1,20 @@
 use crate::filters::load_filters;
+use crate::history::{self, RunRecord};
 use crate::pipe::parse_shaper;
+use crate::recall::archive_hash;
 use crate::recall_dir;
-use crate::strategies::{present, Ctx};
+use crate::strategies::{present, Ctx, Shown};
+use crate::tokens::estimate_tokens;
 use std::io::{self, Write};
 use std::process::{Command, ExitStatus, Stdio};
+use std::time::Instant;
 
 pub fn execute(argv: &[&str]) -> i32 {
     if argv.is_empty() {
         eprintln!("esuna: missing command");
         return 2;
     }
+    let started = Instant::now();
     let command = argv.join(" ");
     let filters = load_filters();
     let Some(filter) = filters
@@ -29,12 +34,15 @@ pub fn execute(argv: &[&str]) -> i32 {
     let ctx = Ctx::new(&command, code);
     let shown_out = present(filter, &stdout, &ctx, Some(&dir));
     let _ = write!(io::stdout(), "{}", shown_out.text);
+    let mut stats = stream_stats(&stdout, &shown_out);
     if filter.filter_stderr {
         let shown_err = present(filter, &stderr, &ctx, Some(&dir));
         let _ = write!(io::stderr(), "{}", shown_err.text);
+        stats.add(&stream_stats(&stderr, &shown_err));
     } else {
         let _ = io::stderr().write_all(&output.stderr);
     }
+    remember(started, argv, &filter.id, code, &stats);
     code
 }
 
@@ -119,6 +127,54 @@ pub fn execute_piped(shaper: &str, argv: &[&str]) -> i32 {
     };
     write_pointers(&pointers);
     combine_status(stage, shaper_code)
+}
+
+struct StreamStats {
+    raw_bytes: usize,
+    shown_bytes: usize,
+    est_raw: usize,
+    est_shown: usize,
+    lossy: bool,
+    hash: Option<String>,
+}
+
+fn stream_stats(raw: &str, shown: &Shown) -> StreamStats {
+    StreamStats {
+        raw_bytes: raw.len(),
+        shown_bytes: shown.text.len(),
+        est_raw: estimate_tokens(raw),
+        est_shown: estimate_tokens(&shown.text),
+        lossy: shown.archived.is_some(),
+        hash: shown.archived.as_deref().and_then(archive_hash),
+    }
+}
+
+impl StreamStats {
+    fn add(&mut self, other: &StreamStats) {
+        self.raw_bytes += other.raw_bytes;
+        self.shown_bytes += other.shown_bytes;
+        self.est_raw += other.est_raw;
+        self.est_shown += other.est_shown;
+        self.lossy = self.lossy || other.lossy;
+        if self.hash.is_none() {
+            self.hash.clone_from(&other.hash);
+        }
+    }
+}
+
+fn remember(started: Instant, argv: &[&str], filter_id: &str, code: i32, stats: &StreamStats) {
+    history::record(&RunRecord {
+        cmd_class: history::classify_argv(argv),
+        filter_id: Some(filter_id.to_string()),
+        exit_code: code,
+        elapsed_ms: started.elapsed().as_millis(),
+        raw_bytes: stats.raw_bytes,
+        shown_bytes: stats.shown_bytes,
+        est_raw: stats.est_raw,
+        est_shown: stats.est_shown,
+        lossy: stats.lossy,
+        recall_hash: stats.hash.clone(),
+    });
 }
 
 fn capture(argv: &[&str]) -> Result<std::process::Output, i32> {

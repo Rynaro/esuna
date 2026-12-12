@@ -1,0 +1,8 @@
+{"timestamp":"2026-12-11T16:00:00.000Z","type":"event_msg","payload":{"type":"item.completed","item":{"type":"CommandExecution","command":["/bin/zsh","-lc","docker build ."],"aggregated_output":"progress tick 7\nprogress tick 11\nkept marker\nerror: disk full\n","exit_code":0}}}
+{"timestamp":"2026-12-11T16:02:00.000Z","type":"event_msg","payload":{"type":"item.completed","item":{"type":"CommandExecution","command":["/bin/zsh","-lc","docker build ."],"aggregated_output":"progress tick 7\nprogress tick 11\nkept marker\nerror: disk full\n","exit_code":0}}}
+{"timestamp":"2026-12-11T16:03:00.000Z","type":"event_msg","payload":{"type":"item.completed","item":{"type":"CommandExecution","command":["/bin/zsh","-lc","cargo test --lib"],"aggregated_output":"test result: ok\n","exit_code":0}}}
+{"timestamp":"2026-12-11T16:03:30.000Z","type":"event_msg","payload":{"type":"item.completed","item":{"type":"CommandExecution","command":["/bin/zsh","-lc","helm upgrade ."],"aggregated_output":"progress tick 7\nprogress tick 11\nkept marker\nerror: disk full\n","exit_code":0}}}
+{"timestamp":"2026-12-11T16:03:40.000Z","type":"event_msg","payload":{"type":"item.completed","item":{"type":"CommandExecution","command":["/bin/zsh","-lc","helm upgrade ."],"aggregated_output":"progress tick 7\nprogress tick 11\nkept marker\nerror: disk full\n","exit_code":0}}}
+{"timestamp":"2026-12-11T16:04:00.000Z","type":"event_msg","payload":{"type":"item.completed","item":{"type":"CommandExecution","command":["/bin/zsh","-lc","echo hello"],"aggregated_output":"hello\n","exit_code":0}}}
+this is not json
+{"timestamp":"2026-12-11T16:05:00.000Z","type":"session_meta","payload":{"id":"synthetic"}}

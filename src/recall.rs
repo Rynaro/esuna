@@ -115,6 +115,45 @@ pub fn prune(dir: &Path, policy: &RecallPolicy) -> Result<(), String> {
     prune_keeping(dir, policy, None)
 }
 
+/// Hash encoded in an archive file name (`<hash>.raw` or `<hash>.raw.gz`).
+pub fn archive_hash(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let name = name.strip_suffix(".gz").unwrap_or(name);
+    let name = name.strip_suffix(".raw")?;
+    if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(name.to_string())
+}
+
+/// Remember which filter archived `hash`. The file is a dotfile so recall
+/// prune does not treat it as an archive, and it stores the filter id only.
+pub fn note_origin(dir: &Path, hash: &str, filter_id: &str) -> Result<(), String> {
+    if !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || hash.is_empty()
+        || filter_id.is_empty()
+        || filter_id.bytes().any(|byte| byte == b'\n' || byte == 0)
+    {
+        return Err("invalid recall origin".into());
+    }
+    let path = dir.join(format!(".{hash}.origin"));
+    fs::write(path, filter_id).map_err(|err| err.to_string())
+}
+
+/// Filter id recorded for `hash` when the archive was stored.
+pub fn originating_filter(dir: &Path, hash: &str) -> Option<String> {
+    if !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) || hash.is_empty() {
+        return None;
+    }
+    let text = fs::read_to_string(dir.join(format!(".{hash}.origin"))).ok()?;
+    let text = text.trim();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.to_string())
+    }
+}
+
 pub fn pointer(recall: &Recall, exit_code: i32) -> String {
     let mut out = format!(
         "raw: {} bytes={} lines={} exit={exit_code}",

@@ -4,6 +4,40 @@ Esuna's host hooks rewrite the pending shell command so a matched segment runs a
 
 The hook path does not create files, directories, or a database. On bad input, an unreadable policy file, or a missing binary, it exits 0 with empty stdout. `ESUNA_HOOK_DEBUG=1` prints one JSON object on stderr (`agent`, `verdict`, `reason`, `emitted`). The default is off.
 
+## Install with `esuna init`
+
+`esuna init [--agent claude|cursor|codex|opencode|all] [--global|--project] [--dry-run] [--uninstall] [--yes]` installs one fail-open hook. The default is `all` and `--project`. An entry is esuna's when its command contains `esuna hook`. Other entries are not rewritten and are not removed. `--dry-run` prints a unified diff and writes nothing. `--uninstall` removes only esuna's entries. The first write copies the previous bytes to `<file>.esuna.bak` and does not replace that backup. Writes are atomic.
+
+The shell command esuna installs is:
+
+```text
+sh -c 'command -v esuna >/dev/null 2>&1 || exit 0; exec esuna hook <agent>'
+```
+
+That exits 0 with empty stdout when `esuna` is not on `PATH`.
+
+Docs accessed 2026-12-12:
+
+| Host | Project | Global | Shape |
+| --- | --- | --- | --- |
+| Claude Code | `.claude/settings.json` | `~/.claude/settings.json` | `hooks.PreToolUse[]` group `{matcher:"Bash", hooks:[{type:"command", command}]}` |
+| Cursor | `.cursor/hooks.json` | `~/.cursor/hooks.json` | `{"version":1,"hooks":{"preToolUse":[{"command","matcher":"Shell"}]}}` |
+| Codex | `.codex/hooks.json` | `~/.codex/hooks.json` | same `PreToolUse` / `Bash` / `{type,command}` shape as Claude Code |
+| OpenCode | `.opencode/plugins/esuna.ts` | `~/.config/opencode/plugins/esuna.ts` | the plugin source `hooks/opencode/esuna.ts` |
+
+- Claude Code: [Hooks reference](https://code.claude.com/docs/en/hooks), [Settings](https://code.claude.com/docs/en/settings)
+- Cursor: [Hooks](https://cursor.com/docs/hooks)
+- Codex: [Hooks](https://learn.chatgpt.com/docs/hooks)
+- OpenCode: [Plugins](https://opencode.ai/docs/plugins/), [Migrate plugins from V1](https://opencode.ai/docs/build/plugins/migrate-v1/)
+
+Claude Code, Cursor, and Codex match that table. Two host-doc details change the global path when an environment variable is set, and OpenCode's directory name does not match the singular `plugin` path:
+
+- Claude Code stores user settings in `CLAUDE_CONFIG_DIR` when that variable is set ([Settings](https://code.claude.com/docs/en/settings), accessed 2026-12-12). `esuna init --global --agent claude` writes `$CLAUDE_CONFIG_DIR/settings.json` in that case, and `~/.claude/settings.json` otherwise.
+- Codex reads user hooks from `$CODEX_HOME/hooks.json` when `CODEX_HOME` is set, and `~/.codex/hooks.json` otherwise ([Hooks](https://learn.chatgpt.com/docs/hooks), accessed 2026-12-12). `esuna init --global --agent codex` follows that.
+- OpenCode discovers direct `.ts` files in `.opencode/plugins/` and `~/.config/opencode/plugins/` ([Plugins](https://opencode.ai/docs/plugins/), accessed 2026-12-12). The v1 migration page says v2 still loads the singular `plugin` directory and that new files belong in `plugins` ([Migrate plugins from V1](https://opencode.ai/docs/build/plugins/migrate-v1/), accessed 2026-12-12). This installer writes `plugins`.
+
+Cursor's project and user files are `.cursor/hooks.json` and `~/.cursor/hooks.json`, schema version 1, event `preToolUse`, with `command` and `matcher` on each entry ([Hooks](https://cursor.com/docs/hooks), accessed 2026-12-12). That is the shape already used in this repo.
+
 `ESUNA_BIN`, when set and executable, is the binary the shell scripts and the OpenCode plugin run. Otherwise they use `esuna` on `PATH`.
 
 ## Claude Code
