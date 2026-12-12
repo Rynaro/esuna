@@ -22,9 +22,16 @@ _eidolons_hook_fail() {
 }
 _eidolons_hook_valid() {
   local event="$1" output="$2"
+  # Cursor sessionStart injects {additional_context}. Other hosts use
+  # hookSpecificOutput.hookEventName + additionalContext. Accept either.
   printf '%s' "$output" | jq -e --arg e "$event" \
-    '.hookSpecificOutput.hookEventName == $e and
-     (.hookSpecificOutput.additionalContext | type == "string" and length > 0)' >/dev/null 2>&1
+    '(
+      .hookSpecificOutput.hookEventName == $e and
+      (.hookSpecificOutput.additionalContext | type == "string" and length > 0)
+    ) or (
+      $e == "SessionStart" and
+      (.additional_context | type == "string" and length > 0)
+    )' >/dev/null 2>&1
 }
 _eidolons_hook_qualified() {
   local normalized
