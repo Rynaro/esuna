@@ -1,0 +1,33 @@
+{
+  "name": "rust-flow",
+  "calls": [
+    {
+      "command": "cargo nextest run",
+      "fixture": "tests/fixtures/cargo-nextest-fail.txt"
+    },
+    {
+      "command": "cargo +nightly nextest run",
+      "fixture": "tests/fixtures/cargo-nextest-ok.txt"
+    },
+    {
+      "command": "cargo test",
+      "fixture": "tests/fixtures/cargo-test-fail.txt"
+    },
+    {
+      "command": "cargo test",
+      "fixture": "tests/fixtures/cargo-test-ok.txt"
+    },
+    {
+      "command": "cargo build",
+      "fixture": "tests/fixtures/cargo-build-fail.txt"
+    },
+    {
+      "command": "cargo build --release",
+      "fixture": "tests/fixtures/cargo-build-fail.txt"
+    },
+    {
+      "command": "cargo clippy",
+      "fixture": "tests/fixtures/cargo-build-repeat-warnings.txt"
+    }
+  ]
+}

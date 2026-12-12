@@ -1,0 +1,442 @@
+schema_version = 2
+id = "rubocop"
+description = "Drop rubocop inspection headers, progress, and caret lines. Keep every file:line:col offense and the offense count."
+match = '^(?:bundle\s+exec\s+)?rubocop\b'
+tool = "rubocop"
+filter_stderr = true
+
+[[stage]]
+kind = "drop"
+patterns = ['^Inspecting \d+ files?\b', '^[.CWEF]+$', '^\s*\^+$']
+
+[[tests]]
+name = "clean run keeps the offense count"
+exit = 0
+input = "Inspecting 2 files\n..\n\n0 offenses detected\n"
+expected = "\n0 offenses detected\n"
+
+[[tests]]
+name = "failure keeps the offense, code, and count"
+exit = 1
+input = "Inspecting 1 file\nC\napp/models/user.rb:12:3: C: [Correctable] Style/StringLiterals: Prefer double-quoted strings.\nuser = 'Ada'\n     ^\n\n1 offense detected\n"
+expected = "app/models/user.rb:12:3: C: [Correctable] Style/StringLiterals: Prefer double-quoted strings.\nuser = 'Ada'\n\n1 offense detected\n"
+
+[[tests]]
+name = "tiny offense does not grow"
+exit = 1
+input = "app/models/user.rb:12:3: W: Lint/UselessAssignment: useless assignment\n"
+expected = "app/models/user.rb:12:3: W: Lint/UselessAssignment: useless assignment\n"
+
+[[tests]]
+name = "two hundred offenses keep every file:line:col line"
+exit = 1
+input = """
+Inspecting 200 files
+CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+
+app/models/m1.rb:1:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m2.rb:2:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m3.rb:3:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m4.rb:4:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m5.rb:5:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m6.rb:6:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m7.rb:7:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m8.rb:8:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m9.rb:9:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m10.rb:10:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m11.rb:11:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m12.rb:12:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m13.rb:13:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m14.rb:14:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m15.rb:15:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m16.rb:16:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m17.rb:17:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m18.rb:18:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m19.rb:19:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m20.rb:20:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m21.rb:21:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m22.rb:22:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m23.rb:23:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m24.rb:24:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m25.rb:25:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m26.rb:26:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m27.rb:27:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m28.rb:28:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m29.rb:29:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m30.rb:30:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m31.rb:31:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m32.rb:32:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m33.rb:33:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m34.rb:34:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m35.rb:35:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m36.rb:36:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m37.rb:37:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m38.rb:38:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m39.rb:39:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m40.rb:40:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m41.rb:41:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m42.rb:42:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m43.rb:43:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m44.rb:44:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m45.rb:45:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m46.rb:46:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m47.rb:47:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m48.rb:48:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m49.rb:49:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m50.rb:50:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m51.rb:51:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m52.rb:52:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m53.rb:53:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m54.rb:54:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m55.rb:55:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m56.rb:56:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m57.rb:57:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m58.rb:58:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m59.rb:59:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m60.rb:60:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m61.rb:61:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m62.rb:62:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m63.rb:63:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m64.rb:64:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m65.rb:65:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m66.rb:66:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m67.rb:67:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m68.rb:68:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m69.rb:69:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m70.rb:70:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m71.rb:71:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m72.rb:72:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m73.rb:73:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m74.rb:74:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m75.rb:75:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m76.rb:76:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m77.rb:77:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m78.rb:78:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m79.rb:79:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m80.rb:80:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m81.rb:81:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m82.rb:82:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m83.rb:83:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m84.rb:84:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m85.rb:85:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m86.rb:86:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m87.rb:87:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m88.rb:88:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m89.rb:89:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m90.rb:90:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m91.rb:91:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m92.rb:92:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m93.rb:93:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m94.rb:94:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m95.rb:95:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m96.rb:96:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m97.rb:97:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m98.rb:98:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m99.rb:99:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m100.rb:100:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m101.rb:101:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m102.rb:102:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m103.rb:103:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m104.rb:104:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m105.rb:105:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m106.rb:106:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m107.rb:107:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m108.rb:108:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m109.rb:109:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m110.rb:110:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m111.rb:111:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m112.rb:112:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m113.rb:113:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m114.rb:114:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m115.rb:115:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m116.rb:116:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m117.rb:117:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m118.rb:118:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m119.rb:119:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m120.rb:120:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m121.rb:121:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m122.rb:122:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m123.rb:123:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m124.rb:124:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m125.rb:125:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m126.rb:126:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m127.rb:127:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m128.rb:128:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m129.rb:129:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m130.rb:130:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m131.rb:131:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m132.rb:132:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m133.rb:133:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m134.rb:134:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m135.rb:135:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m136.rb:136:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m137.rb:137:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m138.rb:138:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m139.rb:139:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m140.rb:140:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m141.rb:141:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m142.rb:142:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m143.rb:143:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m144.rb:144:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m145.rb:145:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m146.rb:146:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m147.rb:147:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m148.rb:148:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m149.rb:149:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m150.rb:150:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m151.rb:151:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m152.rb:152:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m153.rb:153:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m154.rb:154:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m155.rb:155:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m156.rb:156:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m157.rb:157:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m158.rb:158:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m159.rb:159:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m160.rb:160:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m161.rb:161:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m162.rb:162:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m163.rb:163:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m164.rb:164:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m165.rb:165:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m166.rb:166:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m167.rb:167:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m168.rb:168:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m169.rb:169:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m170.rb:170:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m171.rb:171:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m172.rb:172:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m173.rb:173:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m174.rb:174:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m175.rb:175:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m176.rb:176:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m177.rb:177:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m178.rb:178:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m179.rb:179:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m180.rb:180:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m181.rb:181:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m182.rb:182:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m183.rb:183:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m184.rb:184:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m185.rb:185:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m186.rb:186:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m187.rb:187:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m188.rb:188:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m189.rb:189:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m190.rb:190:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m191.rb:191:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m192.rb:192:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m193.rb:193:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m194.rb:194:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m195.rb:195:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m196.rb:196:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m197.rb:197:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m198.rb:198:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m199.rb:199:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m200.rb:200:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+200 offenses detected
+"""
+expected = """
+
+app/models/m1.rb:1:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m2.rb:2:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m3.rb:3:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m4.rb:4:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m5.rb:5:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m6.rb:6:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m7.rb:7:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m8.rb:8:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m9.rb:9:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m10.rb:10:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m11.rb:11:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m12.rb:12:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m13.rb:13:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m14.rb:14:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m15.rb:15:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m16.rb:16:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m17.rb:17:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m18.rb:18:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m19.rb:19:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m20.rb:20:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m21.rb:21:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m22.rb:22:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m23.rb:23:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m24.rb:24:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m25.rb:25:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m26.rb:26:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m27.rb:27:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m28.rb:28:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m29.rb:29:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m30.rb:30:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m31.rb:31:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m32.rb:32:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m33.rb:33:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m34.rb:34:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m35.rb:35:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m36.rb:36:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m37.rb:37:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m38.rb:38:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m39.rb:39:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m40.rb:40:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m41.rb:41:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m42.rb:42:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m43.rb:43:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m44.rb:44:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m45.rb:45:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m46.rb:46:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m47.rb:47:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m48.rb:48:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m49.rb:49:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m50.rb:50:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m51.rb:51:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m52.rb:52:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m53.rb:53:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m54.rb:54:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m55.rb:55:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m56.rb:56:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m57.rb:57:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m58.rb:58:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m59.rb:59:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m60.rb:60:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m61.rb:61:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m62.rb:62:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m63.rb:63:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m64.rb:64:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m65.rb:65:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m66.rb:66:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m67.rb:67:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m68.rb:68:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m69.rb:69:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m70.rb:70:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m71.rb:71:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m72.rb:72:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m73.rb:73:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m74.rb:74:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m75.rb:75:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m76.rb:76:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m77.rb:77:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m78.rb:78:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m79.rb:79:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m80.rb:80:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m81.rb:81:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m82.rb:82:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m83.rb:83:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m84.rb:84:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m85.rb:85:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m86.rb:86:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m87.rb:87:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m88.rb:88:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m89.rb:89:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m90.rb:90:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m91.rb:91:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m92.rb:92:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m93.rb:93:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m94.rb:94:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m95.rb:95:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m96.rb:96:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m97.rb:97:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m98.rb:98:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m99.rb:99:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m100.rb:100:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m101.rb:101:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m102.rb:102:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m103.rb:103:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m104.rb:104:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m105.rb:105:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m106.rb:106:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m107.rb:107:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m108.rb:108:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m109.rb:109:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m110.rb:110:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m111.rb:111:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m112.rb:112:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m113.rb:113:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m114.rb:114:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m115.rb:115:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m116.rb:116:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m117.rb:117:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m118.rb:118:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m119.rb:119:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m120.rb:120:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m121.rb:121:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m122.rb:122:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m123.rb:123:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m124.rb:124:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m125.rb:125:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m126.rb:126:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m127.rb:127:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m128.rb:128:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m129.rb:129:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m130.rb:130:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m131.rb:131:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m132.rb:132:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m133.rb:133:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m134.rb:134:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m135.rb:135:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m136.rb:136:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m137.rb:137:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m138.rb:138:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m139.rb:139:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m140.rb:140:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m141.rb:141:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m142.rb:142:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m143.rb:143:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m144.rb:144:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m145.rb:145:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m146.rb:146:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m147.rb:147:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m148.rb:148:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m149.rb:149:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m150.rb:150:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m151.rb:151:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m152.rb:152:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m153.rb:153:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m154.rb:154:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m155.rb:155:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m156.rb:156:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m157.rb:157:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m158.rb:158:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m159.rb:159:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m160.rb:160:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m161.rb:161:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m162.rb:162:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m163.rb:163:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m164.rb:164:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m165.rb:165:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m166.rb:166:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m167.rb:167:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m168.rb:168:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m169.rb:169:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m170.rb:170:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m171.rb:171:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m172.rb:172:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m173.rb:173:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m174.rb:174:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m175.rb:175:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m176.rb:176:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m177.rb:177:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m178.rb:178:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m179.rb:179:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m180.rb:180:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m181.rb:181:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m182.rb:182:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m183.rb:183:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m184.rb:184:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m185.rb:185:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m186.rb:186:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m187.rb:187:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m188.rb:188:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m189.rb:189:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m190.rb:190:1: W: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+app/models/m191.rb:191:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m192.rb:192:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m193.rb:193:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m194.rb:194:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m195.rb:195:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m196.rb:196:1: F: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m197.rb:197:1: C: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m198.rb:198:1: W: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m199.rb:199:1: E: Style/StringLiterals: Prefer double-quoted strings.
+app/models/m200.rb:200:1: F: [Correctable] Style/StringLiterals: Prefer double-quoted strings.
+200 offenses detected
+"""

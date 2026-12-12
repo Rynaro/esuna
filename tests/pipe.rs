@@ -267,6 +267,16 @@ fn fixture_case(name: &str) -> (&'static str, &'static str) {
         "git-diff.txt" | "git-diff-color.txt" | "git-diff-large.txt" => ("git-diff", "git diff"),
         "rg.txt" | "rg-color.txt" | "grep-large.txt" => ("grep", "rg"),
         "cargo-build-repeat-warnings.txt" => ("compiler", "cargo build"),
+        "cargo-nextest-fail.txt" | "cargo-nextest-ok.txt" => ("cargo-nextest", "cargo nextest run"),
+        "rspec-fail.txt" | "rspec-ok.txt" => ("rspec", "rspec"),
+        "rubocop-offenses.txt" | "rubocop-ok.txt" => ("rubocop", "rubocop"),
+        "rails-test-fail.txt" | "rails-test-ok.txt" => ("rails-test", "bin/rails test"),
+        "bundle-conflict.txt" | "bundle-ok.txt" => ("bundle", "bundle install"),
+        "jest-fail.txt" | "jest-ok.txt" => ("jest", "jest"),
+        "tsc-fail.txt" | "tsc-ok.txt" => ("tsc", "tsc"),
+        "go-vet-fail.txt" | "go-vet-ok.txt" => ("go-vet", "go vet"),
+        "npm-audit-fail.txt" | "npm-install-ok.txt" => ("pkg", "npm install"),
+        "pytest-ra.txt" => ("pytest", "pytest -ra"),
         other => panic!("no pipe case for {other}"),
     }
 }

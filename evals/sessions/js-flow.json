@@ -1,0 +1,37 @@
+{
+  "name": "js-flow",
+  "calls": [
+    {
+      "command": "npx jest",
+      "fixture": "tests/fixtures/jest-fail.txt"
+    },
+    {
+      "command": "jest",
+      "fixture": "tests/fixtures/jest-ok.txt"
+    },
+    {
+      "command": "npx tsc --noEmit",
+      "fixture": "tests/fixtures/tsc-fail.txt"
+    },
+    {
+      "command": "tsc --pretty false",
+      "fixture": "tests/fixtures/tsc-ok.txt"
+    },
+    {
+      "command": "npm audit",
+      "fixture": "tests/fixtures/npm-audit-fail.txt"
+    },
+    {
+      "command": "npm install",
+      "fixture": "tests/fixtures/npm-install-ok.txt"
+    },
+    {
+      "command": "pnpm add left-pad",
+      "fixture": "tests/fixtures/npm-install-ok.txt"
+    },
+    {
+      "command": "yarn add left-pad",
+      "fixture": "tests/fixtures/npm-install-ok.txt"
+    }
+  ]
+}

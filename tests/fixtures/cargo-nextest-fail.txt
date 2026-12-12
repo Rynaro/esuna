@@ -1,0 +1,18 @@
+   Compiling demo v0.1.0
+    Starting 3 tests across 1 binary
+        PASS [   0.001s] demo tests::ok
+        FAIL [   0.010s] demo tests::bad
+  stdout ───
+
+    thread 'tests::bad' panicked at src/lib.rs:10:5:
+    assertion `left == right` failed
+      left: 1
+     right: 2
+
+        TIMEOUT [  60.000s] demo tests::slow
+        FAIL [   0.004s] demo tests::abort
+    thread 'tests::abort' panicked at src/abort.rs:4:1:
+    signal: 6, SIGABRT
+     Summary [  60.020s] 3 tests run: 1 passed, 2 failed, 0 skipped
+error: test run failed
+EXIT:100

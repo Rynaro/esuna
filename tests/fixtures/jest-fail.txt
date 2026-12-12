@@ -1,0 +1,13 @@
+PASS src/ok.test.js
+FAIL src/add.test.js
+  ● add › sums
+
+    Expected: 3
+    Received: 2
+
+      at Object.toBe (src/add.test.js:4:21)
+
+Test Suites: 1 failed, 1 passed, 2 total
+Tests:       1 failed, 1 passed, 2 total
+Snapshots:   0 total
+EXIT:1

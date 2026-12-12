@@ -1,0 +1,33 @@
+schema_version = 2
+id = "go-vet"
+description = "Drop go vet package headers. Keep file:line:col diagnostics and their continuation lines."
+match = '^go\s+vet\b'
+tool = "go vet"
+filter_stderr = true
+
+[[stage]]
+kind = "drop"
+patterns = ['^# ', '^go: ']
+
+[[stage]]
+kind = "short_circuit"
+when = '(?s)\A\s*\z'
+emit = "go vet: ok"
+
+[[tests]]
+name = "clean vet is one line"
+exit = 0
+input = "# demo.com/pkg\ngo: downloading example.com/mod v1.2.3\n"
+expected = "go vet: ok\n"
+
+[[tests]]
+name = "failure keeps file:line:col and the continuation"
+exit = 1
+input = "# demo.com/pkg\n./main.go:10:2: fmt.Printf format %s reads arg #1, but call has 0 args\n\tother: the call has no arguments\n./main.go:12:1: unreachable code\n"
+expected = "./main.go:10:2: fmt.Printf format %s reads arg #1, but call has 0 args\n\tother: the call has no arguments\n./main.go:12:1: unreachable code\n"
+
+[[tests]]
+name = "tiny diagnostic does not grow"
+exit = 1
+input = "./main.go:1:1: unreachable code\n"
+expected = "./main.go:1:1: unreachable code\n"

@@ -1,0 +1,8 @@
+Bundler could not find compatible versions for gem "rails":
+  In Gemfile:
+    rails (= 7.0.8)
+
+    devise was resolved to 4.9.3, which depends on
+      responders (>= 0) was resolved to 3.1.1, which depends on
+        rails (>= 7.1.0)
+EXIT:5

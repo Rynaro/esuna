@@ -1,0 +1,33 @@
+schema_version = 2
+id = "tsc"
+description = "Drop tsc version chatter. Keep file(line,col) diagnostics, error codes, and the error count."
+match = '^(?:npx\s+)?tsc\b'
+tool = "tsc"
+filter_stderr = true
+
+[[stage]]
+kind = "drop"
+patterns = ['^Version ', '^npm notice']
+
+[[stage]]
+kind = "short_circuit"
+when = '(?s)\A\s*\z'
+emit = "tsc: ok"
+
+[[tests]]
+name = "clean compile is one line"
+exit = 0
+input = "Version 5.5.4\n"
+expected = "tsc: ok\n"
+
+[[tests]]
+name = "failure keeps the diagnostic, error code, and count"
+exit = 2
+input = "Version 5.5.4\nsrc/a.ts(3,14): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/b.ts(1,1): error TS2304: Cannot find name 'foo'.\nFound 2 errors in 2 files.\n\nErrors  Files\n     2  src/a.ts:3\n"
+expected = "src/a.ts(3,14): error TS2322: Type 'string' is not assignable to type 'number'.\nsrc/b.ts(1,1): error TS2304: Cannot find name 'foo'.\nFound 2 errors in 2 files.\n\nErrors  Files\n     2  src/a.ts:3\n"
+
+[[tests]]
+name = "tiny diagnostic does not grow"
+exit = 2
+input = "src/a.ts(3,14): error TS2322: Type 'string' is not assignable to type 'number'.\n"
+expected = "src/a.ts(3,14): error TS2322: Type 'string' is not assignable to type 'number'.\n"

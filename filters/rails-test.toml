@@ -1,0 +1,34 @@
+schema_version = 2
+id = "rails-test"
+description = "Drop rails test progress and Spring chatter. Keep Failure and Error blocks, re-run lines, the summary, and the seed."
+match = '^(?:bundle\s+exec\s+)?(?:bin/)?(?:rails|rake)\s+(?:test|spec)\b'
+tool = "rails test"
+filter_stderr = true
+
+[[stage]]
+kind = "short_circuit"
+when = '(?s)(\d+ runs, \d+ assertions, \d+ failures, \d+ errors, \d+ skips)'
+unless = '(?m)^[ \t]*(?:\d+\)[ \t]*)?(?:Failure:|Error:)'
+emit = "{0}"
+
+[[stage]]
+kind = "drop"
+patterns = ['^[.EF]+$', '^Running via Spring', '(?i)^Spring ']
+
+[[tests]]
+name = "success keeps the run summary"
+exit = 0
+input = "Running via Spring preloader in process 42\nRun options: --seed 111\n\n# Running:\n\n...\n\nFinished in 0.01s, 3.0 runs/s, 3.0 assertions/s.\n3 runs, 3 assertions, 0 failures, 0 errors, 0 skips\n"
+expected = "3 runs, 3 assertions, 0 failures, 0 errors, 0 skips\n"
+
+[[tests]]
+name = "failure keeps the block, re-run line, and seed"
+exit = 1
+input = "Running via Spring preloader in process 42\nRun options: --seed 12345\n\n# Running:\n\n.F\n\nFinished in 0.02s, 2.0 runs/s, 2.0 assertions/s.\n\n  1) Failure:\nUserTest#test_name [test/models/user_test.rb:8]:\nassertion failed: expected \"Ada\", got \"Bob\".\n\nbin/rails test test/models/user_test.rb:8\n\n2 runs, 2 assertions, 1 failures, 0 errors, 0 skips\n"
+expected = "Run options: --seed 12345\n\n# Running:\n\n\nFinished in 0.02s, 2.0 runs/s, 2.0 assertions/s.\n\n  1) Failure:\nUserTest#test_name [test/models/user_test.rb:8]:\nassertion failed: expected \"Ada\", got \"Bob\".\n\nbin/rails test test/models/user_test.rb:8\n\n2 runs, 2 assertions, 1 failures, 0 errors, 0 skips\n"
+
+[[tests]]
+name = "tiny summary does not grow"
+exit = 0
+input = "1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\n"
+expected = "1 runs, 1 assertions, 0 failures, 0 errors, 0 skips\n"

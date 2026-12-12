@@ -1,0 +1,5 @@
+Inspecting 2 files
+..
+
+0 offenses detected
+EXIT:0

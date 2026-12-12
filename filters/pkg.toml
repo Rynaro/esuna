@@ -1,13 +1,18 @@
 schema_version = 2
 id = "pkg"
 description = "Drop package-install timing. Keep errors and the final summary."
-match = '^(?:npm\s+(?:install|ci|i)|pnpm\s+(?:install|i)|yarn\s+install|cargo\s+fetch)\b'
+match = '^(?:npm\s+(?:install|ci|i|audit)|pnpm\s+(?:install|i|add)|yarn\s+(?:install|add)|cargo\s+fetch)\b'
 tool = "npm install"
 filter_stderr = true
 
 [[stage]]
 kind = "drop"
 patterns = ['^\s*npm timing', '^\s*npm http', '^\s*npm notice', 'idealTree', 'reify:']
+
+[[stage]]
+kind = "replace"
+pattern = '^(?:npm warn deprecated|npm WARN deprecated|WARN\s+deprecated|warning\s+.*\bdeprecated\b).*$'
+with = "deprecated"
 
 [[stage]]
 kind = "short_circuit"
@@ -40,3 +45,15 @@ name = "keeps a summary line"
 exit = 0
 input = "npm timing idealTree\nadded 3 packages\n"
 expected = "added 3 packages\n"
+
+[[tests]]
+name = "audit keeps high and critical lines"
+exit = 1
+input = "npm timing fetch\nSeverity: high\nCVE-2021-23337\nSeverity: critical\nfound 2 vulnerabilities (1 high, 1 critical)\n"
+expected = "Severity: high\nCVE-2021-23337\nSeverity: critical\nfound 2 vulnerabilities (1 high, 1 critical)\n"
+
+[[tests]]
+name = "deprecations collapse to a count"
+exit = 0
+input = "npm warn deprecated a@1.0.0: old\nnpm warn deprecated b@2.0.0: old\nnpm warn deprecated c@3.0.0: old\nadded 1 package\n"
+expected = "deprecated  (\u00d73)\nadded 1 package\n"

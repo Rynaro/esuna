@@ -1,0 +1,4 @@
+npm timing idealTree
+npm http fetch
+added 3 packages in 1s
+EXIT:0

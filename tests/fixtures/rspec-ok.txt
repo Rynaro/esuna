@@ -1,0 +1,7 @@
+Randomized with seed 999
+
+.....
+
+Finished in 0.01 seconds (files took 0.20 seconds to load)
+3 examples, 0 failures
+EXIT:0

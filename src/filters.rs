@@ -267,6 +267,8 @@ fn default_min() -> u32 {
 }
 
 const BUILTIN_IDS: &[&str] = &[
+    // cargo-nextest must precede cargo-test (narrower match wins)
+    "cargo-nextest",
     "cargo-test",
     "go-test",
     "pytest",
@@ -278,9 +280,22 @@ const BUILTIN_IDS: &[&str] = &[
     "git-diff",
     "pkg",
     "grep",
+    // --- 7c ---
+    "rspec",
+    "rubocop",
+    "rails-test",
+    "bundle",
+    "jest",
+    "go-vet",
+    "tsc",
 ];
 
 const BUILTIN_SOURCES: &[(&str, &str)] = &[
+    // cargo-nextest must precede cargo-test (narrower match wins)
+    (
+        "filters/cargo-nextest.toml",
+        include_str!("../filters/cargo-nextest.toml"),
+    ),
     (
         "filters/cargo-test.toml",
         include_str!("../filters/cargo-test.toml"),
@@ -319,6 +334,26 @@ const BUILTIN_SOURCES: &[(&str, &str)] = &[
     ),
     ("filters/pkg.toml", include_str!("../filters/pkg.toml")),
     ("filters/grep.toml", include_str!("../filters/grep.toml")),
+    // --- 7c ---
+    ("filters/rspec.toml", include_str!("../filters/rspec.toml")),
+    (
+        "filters/rubocop.toml",
+        include_str!("../filters/rubocop.toml"),
+    ),
+    (
+        "filters/rails-test.toml",
+        include_str!("../filters/rails-test.toml"),
+    ),
+    (
+        "filters/bundle.toml",
+        include_str!("../filters/bundle.toml"),
+    ),
+    ("filters/jest.toml", include_str!("../filters/jest.toml")),
+    (
+        "filters/go-vet.toml",
+        include_str!("../filters/go-vet.toml"),
+    ),
+    ("filters/tsc.toml", include_str!("../filters/tsc.toml")),
 ];
 
 pub fn is_builtin_text(text: &str) -> bool {

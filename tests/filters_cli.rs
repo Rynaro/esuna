@@ -140,6 +140,6 @@ fn list_json_includes_origin_and_stage_kinds() {
     let pkg = rows.iter().find(|row| row["id"] == "pkg").unwrap();
     assert_eq!(
         pkg["stages"],
-        serde_json::json!(["drop", "short_circuit", "budget"])
+        serde_json::json!(["drop", "replace", "short_circuit", "budget"])
     );
 }

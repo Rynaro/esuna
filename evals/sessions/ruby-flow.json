@@ -1,0 +1,37 @@
+{
+  "name": "ruby-flow",
+  "calls": [
+    {
+      "command": "bundle exec rspec",
+      "fixture": "tests/fixtures/rspec-fail.txt"
+    },
+    {
+      "command": "rspec",
+      "fixture": "tests/fixtures/rspec-ok.txt"
+    },
+    {
+      "command": "rubocop",
+      "fixture": "tests/fixtures/rubocop-offenses.txt"
+    },
+    {
+      "command": "bundle exec rubocop",
+      "fixture": "tests/fixtures/rubocop-ok.txt"
+    },
+    {
+      "command": "bin/rails test",
+      "fixture": "tests/fixtures/rails-test-fail.txt"
+    },
+    {
+      "command": "rails test",
+      "fixture": "tests/fixtures/rails-test-ok.txt"
+    },
+    {
+      "command": "bundle install",
+      "fixture": "tests/fixtures/bundle-conflict.txt"
+    },
+    {
+      "command": "bundle update",
+      "fixture": "tests/fixtures/bundle-ok.txt"
+    }
+  ]
+}

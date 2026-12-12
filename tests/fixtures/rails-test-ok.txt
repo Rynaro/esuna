@@ -1,0 +1,10 @@
+Running via Spring preloader in process 42
+Run options: --seed 111
+
+# Running:
+
+...
+
+Finished in 0.01s, 3.0 runs/s, 3.0 assertions/s.
+3 runs, 3 assertions, 0 failures, 0 errors, 0 skips
+EXIT:0

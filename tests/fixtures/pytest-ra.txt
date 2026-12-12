@@ -1,0 +1,5 @@
+PASSED test_ok.py::test_ok
+FAILED test_x.py::test_bad - assert 1 == 2
+ERROR test_y.py::test_boom - RuntimeError: boom
+=========================== short test summary info ============================
+EXIT:1

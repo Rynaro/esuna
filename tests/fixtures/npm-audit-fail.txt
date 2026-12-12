@@ -1,0 +1,9 @@
+npm timing fetch
+# npm audit report
+lodash  <4.17.21
+Severity: high
+CVE-2021-23337
+minimist  <=1.2.5
+Severity: critical
+found 2 vulnerabilities (1 high, 1 critical)
+EXIT:1

@@ -1,0 +1,41 @@
+Randomized with seed 12345
+
+.*F*.F
+
+Failures:
+
+  1) User is invalid
+     Failure/Error: expect(user).to be_valid
+       assertion failed: expected valid? to be truthy
+     # ./spec/models/user_spec.rb:12:in `block (2 levels) in <top (required)>'
+     # ./app/models/user.rb:8:in `valid?'
+     # ./spec/rails_helper.rb:6:in `block'
+     # ./spec/spec_helper.rb:4:in `<top (required)>'
+     # ./app/models/user.rb:3:in `<class:User>'
+     # ./app/models/user.rb:1:in `<main>'
+     # ./spec/support/auth.rb:9:in `sign_in'
+     # ./spec/support/auth.rb:2:in `<module:Auth>'
+     # ./spec/models/user_spec.rb:4:in `block'
+     # ./app/models/concerns/naming.rb:7:in `name'
+     # ./app/models/concerns/naming.rb:2:in `<module:Naming>'
+     # /usr/lib/ruby/gems/3.2.0/gems/rspec-core-3.12.0/lib/rspec/core/example.rb:259:in `instance_exec'
+     # /usr/lib/ruby/gems/3.2.0/gems/rspec-core-3.12.0/lib/rspec/core/example.rb:446:in `run'
+     # /usr/lib/ruby/gems/3.2.0/gems/rspec-expectations-3.12.0/lib/rspec/expectations/fail_with.rb:12:in `fail'
+     # /usr/lib/ruby/gems/3.2.0/gems/rspec-support-3.12.0/lib/rspec/support.rb:20:in `with'
+
+  2) Post creates a record
+     Failure/Error: expect(post.save).to eq(true)
+       assertion failed: expected true, got false
+     # ./spec/models/post_spec.rb:20:in `block (2 levels) in <top (required)>'
+     # ./app/models/post.rb:15:in `save'
+
+Finished in 0.21 seconds (files took 1.02 seconds to load)
+5 examples, 2 failures
+
+Failed examples:
+
+rspec ./spec/models/user_spec.rb:12 # User is invalid
+rspec ./spec/models/post_spec.rb:20 # Post creates a record
+
+Randomized with seed 12345
+EXIT:1

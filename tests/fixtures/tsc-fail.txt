@@ -1,0 +1,8 @@
+Version 5.5.4
+src/a.ts(3,14): error TS2322: Type 'string' is not assignable to type 'number'.
+src/b.ts(1,1): error TS2304: Cannot find name 'foo'.
+Found 2 errors in 2 files.
+
+Errors  Files
+     2  src/a.ts:3
+EXIT:2

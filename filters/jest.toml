@@ -1,0 +1,42 @@
+schema_version = 2
+id = "jest"
+description = "Drop jest PASS lines. Keep FAIL blocks, assertion frames, summaries, and shrink large console or coverage tails."
+match = '^(?:npx\s+)?jest\b'
+tool = "jest"
+filter_stderr = true
+
+[[stage]]
+kind = "drop"
+patterns = ['^PASS\s+\S']
+
+[[stage]]
+kind = "budget"
+max_lines = 36
+head = 10
+tail = 12
+context = 1
+
+[[tests]]
+name = "success drops pass lines and keeps the summary"
+exit = 0
+input = "PASS src/ok.test.js\nPASS src/add.test.js\nTest Suites: 2 passed, 2 total\nTests:       2 passed, 2 total\nSnapshots:   0 total\nTime:        1.2 s\n"
+expected = "Test Suites: 2 passed, 2 total\nTests:       2 passed, 2 total\nSnapshots:   0 total\nTime:        1.2 s\n"
+
+[[tests]]
+name = "failure keeps the fail block, file:line, and summary"
+exit = 1
+input = "PASS src/ok.test.js\nFAIL src/add.test.js\n  ● add › sums\n\n    Expected: 3\n    Received: 2\n\n      at Object.toBe (src/add.test.js:4:21)\n\nTest Suites: 1 failed, 1 passed, 2 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\n"
+expected = "FAIL src/add.test.js\n  ● add › sums\n\n    Expected: 3\n    Received: 2\n\n      at Object.toBe (src/add.test.js:4:21)\n\nTest Suites: 1 failed, 1 passed, 2 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\n"
+
+[[tests]]
+name = "tiny summary does not grow"
+exit = 1
+input = "Tests:       1 failed, 1 total\n"
+expected = "Tests:       1 failed, 1 total\n"
+
+[[tests]]
+name = "a long coverage table is capped and the failure stays"
+exit = 1
+input = "FAIL src/add.test.js\n  ● add › sums\n    Expected: 3\n    Received: 2\n      at Object.toBe (src/add.test.js:4:21)\n----------|---------|----------|---------|---------|-------------------\nFile      | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s\n----------|---------|----------|---------|---------|-------------------\n src/f01.js |     10 |       10 |      10 |      10 |\n src/f02.js |     10 |       10 |      10 |      10 |\n src/f03.js |     10 |       10 |      10 |      10 |\n src/f04.js |     10 |       10 |      10 |      10 |\n src/f05.js |     10 |       10 |      10 |      10 |\n src/f06.js |     10 |       10 |      10 |      10 |\n src/f07.js |     10 |       10 |      10 |      10 |\n src/f08.js |     10 |       10 |      10 |      10 |\n src/f09.js |     10 |       10 |      10 |      10 |\n src/f10.js |     10 |       10 |      10 |      10 |\n src/f11.js |     10 |       10 |      10 |      10 |\n src/f12.js |     10 |       10 |      10 |      10 |\n src/f13.js |     10 |       10 |      10 |      10 |\n src/f14.js |     10 |       10 |      10 |      10 |\n src/f15.js |     10 |       10 |      10 |      10 |\n src/f16.js |     10 |       10 |      10 |      10 |\n src/f17.js |     10 |       10 |      10 |      10 |\n src/f18.js |     10 |       10 |      10 |      10 |\n src/f19.js |     10 |       10 |      10 |      10 |\n src/f20.js |     10 |       10 |      10 |      10 |\n src/f21.js |     10 |       10 |      10 |      10 |\n src/f22.js |     10 |       10 |      10 |      10 |\n src/f23.js |     10 |       10 |      10 |      10 |\n src/f24.js |     10 |       10 |      10 |      10 |\n src/f25.js |     10 |       10 |      10 |      10 |\n src/f26.js |     10 |       10 |      10 |      10 |\n src/f27.js |     10 |       10 |      10 |      10 |\n src/f28.js |     10 |       10 |      10 |      10 |\n src/f29.js |     10 |       10 |      10 |      10 |\n src/f30.js |     10 |       10 |      10 |      10 |\n src/f31.js |     10 |       10 |      10 |      10 |\n src/f32.js |     10 |       10 |      10 |      10 |\n src/f33.js |     10 |       10 |      10 |      10 |\n src/f34.js |     10 |       10 |      10 |      10 |\n src/f35.js |     10 |       10 |      10 |      10 |\n src/f36.js |     10 |       10 |      10 |      10 |\n src/f37.js |     10 |       10 |      10 |      10 |\n src/f38.js |     10 |       10 |      10 |      10 |\n src/f39.js |     10 |       10 |      10 |      10 |\n src/f40.js |     10 |       10 |      10 |      10 |\n src/f41.js |     10 |       10 |      10 |      10 |\n src/f42.js |     10 |       10 |      10 |      10 |\n src/f43.js |     10 |       10 |      10 |      10 |\n src/f44.js |     10 |       10 |      10 |      10 |\n src/f45.js |     10 |       10 |      10 |      10 |\nTests:       1 failed, 1 total\n"
+expected_contains = ["FAIL src/add.test.js", "src/add.test.js:4:21", "Tests:       1 failed, 1 total", "lines omitted"]
+expected_absent = ["src/f20.js", "PASS "]

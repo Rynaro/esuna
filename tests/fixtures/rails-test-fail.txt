@@ -1,0 +1,23 @@
+Running via Spring preloader in process 42
+Run options: --seed 12345
+
+# Running:
+
+.F
+
+Finished in 0.02s, 2.0 runs/s, 2.0 assertions/s.
+
+  1) Failure:
+UserTest#test_name [test/models/user_test.rb:8]:
+assertion failed: expected "Ada", got "Bob".
+
+  2) Error:
+PostTest#test_create:
+NoMethodError: undefined method `title' for nil
+    test/models/post_test.rb:14:in `block in <class:PostTest>'
+
+bin/rails test test/models/user_test.rb:8
+bin/rails test test/models/post_test.rb:14
+
+4 runs, 3 assertions, 1 failures, 1 errors, 0 skips
+EXIT:1

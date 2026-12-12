@@ -1,0 +1,28 @@
+schema_version = 2
+id = "cargo-nextest"
+description = "Drop nextest PASS, Starting, and Compiling lines. Keep FAIL blocks, panics, file:line, and the summary."
+match = '^cargo(?:\s+\+[\w.-]+)?\s+nextest\b'
+tool = "cargo nextest"
+filter_stderr = true
+
+[[stage]]
+kind = "drop"
+patterns = ['^\s*Compiling ', '^\s*Finished ', '^\s*Starting ', '^\s*PASS\b']
+
+[[tests]]
+name = "success keeps the summary"
+exit = 0
+input = "   Compiling demo v0.1.0\n    Starting 2 tests across 1 binary\n        PASS [   0.001s] demo tests::a\n        PASS [   0.001s] demo tests::b\n     Summary [   0.003s] 2 tests run: 2 passed, 0 failed, 0 skipped\n"
+expected = "     Summary [   0.003s] 2 tests run: 2 passed, 0 failed, 0 skipped\n"
+
+[[tests]]
+name = "failure keeps the panic and file:line"
+exit = 100
+input = "   Compiling demo v0.1.0\n    Starting 3 tests across 1 binary\n        PASS [   0.001s] demo tests::ok\n        FAIL [   0.010s] demo tests::bad\n  stdout ───\n\n    thread 'tests::bad' panicked at src/lib.rs:10:5:\n    assertion `left == right` failed\n      left: 1\n     right: 2\n\n        TIMEOUT [  60.000s] demo tests::slow\n        FAIL [   0.004s] demo tests::abort\n    thread 'tests::abort' panicked at src/abort.rs:4:1:\n    signal: 6, SIGABRT\n     Summary [  60.020s] 3 tests run: 1 passed, 2 failed, 0 skipped\nerror: test run failed\n"
+expected = "        FAIL [   0.010s] demo tests::bad\n  stdout ───\n\n    thread 'tests::bad' panicked at src/lib.rs:10:5:\n    assertion `left == right` failed\n      left: 1\n     right: 2\n\n        TIMEOUT [  60.000s] demo tests::slow\n        FAIL [   0.004s] demo tests::abort\n    thread 'tests::abort' panicked at src/abort.rs:4:1:\n    signal: 6, SIGABRT\n     Summary [  60.020s] 3 tests run: 1 passed, 2 failed, 0 skipped\nerror: test run failed\n"
+
+[[tests]]
+name = "tiny summary does not grow"
+exit = 0
+input = "Summary [0.001s] 1 test run: 1 passed, 0 failed\n"
+expected = "Summary [0.001s] 1 test run: 1 passed, 0 failed\n"

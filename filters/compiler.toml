@@ -1,9 +1,13 @@
-schema_version = 1
+schema_version = 2
 id = "compiler"
 description = "Drop compile progress. Keep diagnostics and file spans."
-match = '^(?:cargo(?:\s+\+[\w.-]+)?\s+(?:build|check|clippy)|go\s+build|tsc|mypy)\b'
-strategy = "compiler"
+match = '^(?:cargo(?:\s+\+[\w.-]+)?\s+(?:build(?:\s+--release)?|check|clippy)|go\s+build|mypy)\b'
 tool = "compiler"
+filter_stderr = true
+
+[[stage]]
+kind = "strategy"
+name = "compiler"
 
 [[tests]]
 name = "keeps the rustc diagnostic"

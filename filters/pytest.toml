@@ -1,12 +1,38 @@
-schema_version = 1
+schema_version = 2
 id = "pytest"
-description = "Drop pytest progress dots and section banners. Keep assertion text and file:line."
+description = "Drop pytest progress and PASSED lines from -rA/-ra. Keep failures, the short summary, and file:line."
 match = '^(?:pytest|python3?\s+-m\s+pytest)\b'
-strategy = "pytest"
 tool = "pytest"
+filter_stderr = true
+
+[[stage]]
+kind = "drop"
+patterns = [
+  '^[.FEsxXpP]+(?:\s+\[[0-9]+%\])?\s*$',
+  '^={3,}\s+(?:FAILURES|ERRORS|PASSES|warnings summary|test session starts)\s+={3,}\s*$',
+  '^={3,}\s+slowest.+={3,}\s*$',
+  '^PASSED\s',
+]
+
+[[stage]]
+kind = "dedup"
+mode = "global"
+min = 11
 
 [[tests]]
 name = "keeps the assertion"
 exit = 1
 input = ".F  [100%]\n=== FAILURES ===\nE       assert 1 == 2\ntest_x.py:5: AssertionError\nFAILED test_x.py::test_bad - assert 1 == 2\n"
 expected = "E       assert 1 == 2\ntest_x.py:5: AssertionError\nFAILED test_x.py::test_bad - assert 1 == 2\n"
+
+[[tests]]
+name = "drops passed lines from -rA and keeps the short summary"
+exit = 1
+input = "PASSED test_ok.py::test_ok\nFAILED test_x.py::test_bad - assert 1 == 2\nERROR test_y.py::test_boom - RuntimeError: boom\n=========================== short test summary info ============================\n"
+expected = "FAILED test_x.py::test_bad - assert 1 == 2\nERROR test_y.py::test_boom - RuntimeError: boom\n=========================== short test summary info ============================\n"
+
+[[tests]]
+name = "folds identical warning bodies beyond ten lines"
+exit = 0
+input = "PASSED test_ok.py::test_ok\n  PytestWarning: old\n  PytestWarning: old\n  PytestWarning: old\n  PytestWarning: old\n  PytestWarning: old\n  PytestWarning: old\n  PytestWarning: old\n  PytestWarning: old\n  PytestWarning: old\n  PytestWarning: old\n  PytestWarning: old\n=========================== short test summary info ============================\n1 passed in 0.01s\n"
+expected = "  PytestWarning: old  (\u00d711)\n=========================== short test summary info ============================\n1 passed in 0.01s\n"

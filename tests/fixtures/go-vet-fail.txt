@@ -1,0 +1,5 @@
+# demo.com/pkg
+./main.go:10:2: fmt.Printf format %s reads arg #1, but call has 0 args
+	other: the call has no arguments
+./main.go:12:1: unreachable code
+EXIT:1
