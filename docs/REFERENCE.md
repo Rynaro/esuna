@@ -1,0 +1,162 @@
+# CLI and behavior reference
+
+This page covers details for people configuring Esuna, reviewing its data handling, or troubleshooting a command. For first-time setup, start with the [README](../README.md). For host-specific configuration see [hook setup](HOOKS.md), and for filter authoring see the [filter guide](FILTERS.md).
+
+## Commands
+
+| Command | Use |
+|---|---|
+| `esuna <tool> [args...]` | Run the real tool and present filtered stdout |
+| `esuna rewrite -- <command>` | Print a rewritten command for a host to execute |
+| `esuna --then '<shaper>' [--] <tool> [args...]` | Filter a tool, then apply `head`, `tail`, or `grep` to stdout |
+| `esuna recall <hash\|prefix\|path>` | Read archived output. Supports `--list [--json]`, `--prune`, `--lines A:B`, `--head N`, `--tail N`, and `--grep RE` |
+| `esuna query <hash\|prefix> <terms...>` | Search an available overflow index. Supports `--limit`, `--context`, `--max-bytes`, `--regex`, `--fts`, and `--json` |
+| `esuna trust [--path dir] [--yes]` | Approve project-local filters |
+| `esuna trust --status [--json]` | Check whether project-local filters are trusted |
+| `esuna untrust [--path dir]` | Forget approval for project filters |
+| `esuna hook <agent>` | Run a host hook. Agents are `claude`, `cursor`, `codex`, or `opencode` |
+| `esuna filters <test\|check\|list\|which\|run>` | Inspect and exercise filters. `esuna filter` is an alias |
+| `esuna eval <session.json>` | Replay one evaluation session |
+| `esuna eval --suite <dir> --runs <dir> --pricing <file>` | Replay scenarios and compare recorded runs |
+| `esuna init [--agent <host\|all>]` | Install or remove hooks. Supports `--project`, `--global`, `--dry-run`, `--uninstall`, and `--yes` |
+| `esuna gain [--since 7d]` | Summarize local runs and estimates. Supports `--by filter\|command\|project` and `--json` |
+| `esuna discover` | Find commands in Claude Code and Codex session logs that no loaded filter matches |
+| `esuna learn <class>` | Write an untrusted schema 2 filter draft under `.esuna/filters/` |
+| `esuna history clear` | Delete history rows. `prune --older-than 90d` removes older rows |
+| `esuna calibrate [--since 30d]` | Review recall statistics. `--apply` writes calibration, and `--reset` removes it |
+| `esuna doctor` | Inspect the binary, hooks, filter trust, database, recall directory, and calibration |
+| `esuna --help`, `esuna --version` | Show help or version |
+
+For full filter commands and schema, see [filters](FILTERS.md#esuna-filters) and [schema 2](FILTERS.md#schema-2). OpenCode can also pass an explicit command as `esuna hook opencode -- rg pattern src`.
+
+### Rewrite previews and shell expressions
+
+Quote the full expression when previewing shell operators. Otherwise the shell can interpret them before Esuna receives the command.
+
+```sh
+esuna rewrite -- 'cargo test && git status'
+```
+
+This prints `esuna cargo test && esuna git status` and exits **3** to indicate that a rewrite was produced. It prints a command and does not execute it. A rewrite that is left untouched exits **1**.
+
+Esuna leaves a command untouched when it would alter behavior, including a command with `ESUNA_DISABLED=1`, unsupported pipe consumers such as `wc`, or follow and watch flags (`-f`, `--follow`, `-w`, `--watch`). Those flags are checked as words, so `docker build -f`, `git diff -w`, and `rg -w` also stay unwrapped. A pipe is only eligible for a single `head`, `tail`, or `grep` shaper and a matching tool. `grep` is wrapped only when that filter cannot drop lines. A segment followed by `&&` or `||` stays untouched when wrapping it could change failure control flow. `PIPESTATUS` or an earlier `set -o pipefail` leaves the whole command untouched.
+
+An environment prefix on a command can still be rewritten with this command.
+
+```sh
+esuna rewrite -- 'env FOO=1 cargo test'
+```
+
+This prints `env FOO=1 esuna cargo test`.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| **0** | Help or version, successful hook, passing `filters test`, or an `eval` result that is ok, not recorded, or inconclusive |
+| **1** | `rewrite` left the command untouched, filter tests failed, evaluation found a fidelity violation, dispatch error, or project filter is untrusted |
+| **2** | Required command is missing, the `--then` shaper is unsupported, or evaluation found a configured regression |
+| **3** | `rewrite` produced a rewritten command |
+| **127** | Child process could not be spawned |
+| **Tool status** | Successful execute or passthrough returns the child tool's exit status |
+| **128 + signal** | Unix signal exit |
+
+`eval` suite regressions exit 2 when `--fail-on-regression` is used. A missing command exits 2, while a child spawn failure exits 127. `trust` without `--yes` also exits 1 when run without a terminal. `trust --status` exits 1 when a project filter is untrusted.
+
+## Output, recall, and privacy
+
+Esuna filters stdout. It does not rewrite conversation history or transcripts. The displayed result depends on the command output and local history state. With the same raw bytes and same local state, it produces the same display. Later runs do not change output that was already shown in an earlier turn.
+
+Filtering aims to reduce repetitive success noise while retaining useful diagnostics. If a failing command's filtered output would omit the failure body, Esuna falls back to the original. Esuna also shows the original when the shortened body plus its recall pointer would cost more by the token estimate than the original output. The pointer is added only when the shortened body plus pointer still costs no more than the original. Estimates use `ceil(bytes / 4)`, not a provider bill.
+
+When Esuna stores a shortened result, it writes an archive and appends a pointer to the command output. The pointer includes the archive location, original byte and line counts, and the exit status. It can include a `query:` command when an overflow index is available. The query hint may be omitted when including it would make the pointer too long, even when an index exists. With `--then` pipe shapers, the pointer goes to stderr so the shaper cannot remove it.
+
+The default archive directory is `$HOME/.local/share/esuna/recall`, or `.esuna/recall` when `HOME` is unset. Set `ESUNA_RECALL_DIR` to choose another location. The default limits are 256 MiB total, 32 MiB uncompressed per entry, and 14 days. Esuna compresses archives by default, redacts common secret formats on a best-effort basis, and prunes expired then oldest entries when needed to stay within the size cap. Redaction applies only to stored archives. A recovered redacted archive can differ from the original command output. Set `ESUNA_RECALL_REDACT=0` to store without redaction.
+
+Large archives and output with omitted lines can be searched with `esuna query`. Esuna indexes a redacted archive when the original or archive is at least 12,288 bytes, or when the displayed output omitted lines. Indexing is best-effort. If the database is unavailable, the command status remains unchanged and the archive can still be read with `esuna recall`. Search terms are quoted by default for FTS. `--fts` passes raw FTS5 syntax, and `--regex` searches chunks with a regular expression. Query defaults are 5 results, 2 context lines, and 4,000 output bytes.
+
+The examples use an illustrative hash prefix. Replace it with your own hash prefix for `esuna query` or `esuna recall`. The `esuna recall` command also accepts the path printed after `raw:` in your command output.
+
+```sh
+esuna recall 3041fb06
+esuna query 3041fb06 compiler error
+esuna recall 3041fb06 --lines 20:40
+```
+
+The `runs` table stores command class, filter id, exit status, elapsed time, byte and token estimates, lossy status, recall hash, a working-directory hash, optional session id, and a hash of shown text. It does not store command arguments, paths, or output in those rows. `last_run` stores a short output tail and hashes of session, project, command, and raw output. SQLite can also hold indexed chunks from redacted archives. `ESUNA_HISTORY=0` disables the database. `ESUNA_DATA_DIR` selects the data directory, which defaults to `~/.local/share/esuna`. The database file is `esuna.db`. A corrupt or unreadable database does not change the command's exit status, though indexing is skipped.
+
+`esuna hook` and `esuna rewrite` do not open the database.
+
+## Repeat summaries, history, and calibration
+
+Some filters can collapse a repeated run. This requires the filter's repeat-collapse option, a prior run with the same session (or time window), project, and normalized command within the configured window, matching exit status and raw bytes, and stdout that is not a terminal. The default window is 20 minutes. A summary can replace the shown body only when it costs no more estimated tokens than either the raw output or the output that would ordinarily have been shown. Shaper pipes are not collapsed.
+
+```text
+esuna: identical to the previous run of this command (exit=101, 12 lines, raw=0123abcd); showing the last 5 lines
+```
+
+The summary tail is the last five lines of the previously shown body. `raw=` is a prefix of the pre-redaction raw output hash. That prefix can be passed to `esuna recall` only when an archive for it exists. Set `ESUNA_COLLAPSE=0` to turn off replacement. User configuration can set `[collapse] mode` to `tail` (default), `marker`, or `off`. A missing or locked database, or `ESUNA_HISTORY=0`, disables collapse without changing the tool's exit status. `ESUNA_SESSION` supplies the sanitized session id. Hooks add one only when the host payload includes it.
+
+`esuna gain` reports run counts, estimated tokens, and recall rate, with recalls shown alongside lossy runs. `esuna calibrate` calculates lossy runs, recalls matched by hash, recall rate, and median estimate per filter over the selected period. It is a dry run by default. `--apply` writes user-level `~/.config/esuna/calibration.toml` and can only loosen filters. Level 1 doubles head, tail, and line caps. Level 2 keeps ANSI stripping and drops nothing else. Calibration does not tighten filters or edit project filter files. `--reset` removes the calibration file.
+
+## Configuration
+
+Environment variables override settings in user configuration.
+
+| Variable or path | Purpose |
+|---|---|
+| `ESUNA_DISABLED=1` | Skip command wrapping in rewrite and hooks |
+| `ESUNA_RECALL_DIR` | Choose the recall archive directory |
+| `ESUNA_RECALL_MAX_BYTES` | Total archive limit, default 256 MiB |
+| `ESUNA_RECALL_MAX_ENTRY_BYTES` | Maximum uncompressed entry, default 32 MiB |
+| `ESUNA_RECALL_TTL_DAYS` | Archive retention, default 14 days |
+| `ESUNA_RECALL_COMPRESS` | `1` (default) stores gzip, and `0` stores plain bytes |
+| `ESUNA_RECALL_REDACT` | `1` (default) redacts common secret formats in archives, and `0` disables it |
+| `ESUNA_HISTORY=0` | Disable the local history database |
+| `ESUNA_DATA_DIR` | Choose the data directory containing `esuna.db` |
+| `ESUNA_FILTERS` | Add or override user-controlled filter TOML without project trust prompts |
+| `ESUNA_NO_PROJECT_FILTERS=1` | Ignore `.esuna/` filters, even if trusted |
+| `ESUNA_TRUST_FILE` | Trust store path, default `$HOME/.config/esuna/trust.json` |
+| `ESUNA_CONFIG` | User config path, default `$HOME/.config/esuna/config.toml` |
+| `ESUNA_BIN` | Executable path used by hooks when set and executable |
+| `ESUNA_PIPE_STATUS` | `propagate` (default) preserves a nonzero tool status, otherwise the shaper status. `shell` uses the shaper status |
+| `ESUNA_CODEX_AUTO_ALLOW=0` | Disable the Codex hook's read-only `allow` response |
+| `ESUNA_HOOK_DEBUG=1` | Print the hook decision as JSON to stderr |
+| `ESUNA_SESSION` | Session id supplied to rewritten commands |
+| `ESUNA_COLLAPSE=0` | Disable repeated-output replacement |
+| `ESUNA_COLLAPSE_WINDOW_SECS` | Repeat window in seconds, default 1200 |
+| `~/.config/esuna/calibration.toml` | User-level loosen flags written by `esuna calibrate --apply` |
+
+User recall and collapse settings live in `[recall]` and `[collapse]` in `ESUNA_CONFIG` or `~/.config/esuna/config.toml`. There is no project-level user config. Invalid config is ignored and defaults are used. `ESUNA_FILTERS` and user filter files are not covered by project filter trust.
+
+Project filters load from `.esuna/filters.toml` and sorted `.esuna/filters/*.toml` under the nearest ancestor project root. They are skipped unless explicitly approved by `esuna trust`. Editing or adding a filter clears its approval. A `.esuna` symlink resolving outside the project root is not trusted. `esuna trust --status` reports each filter as trusted, untrusted (new), or untrusted (modified). `esuna trust` without `--yes` requires a terminal.
+
+## Host behavior
+
+Use `esuna init --dry-run` to review changes before installing hooks. Esuna preserves other entries in the host configuration and backs up the previous file once as `<file>.esuna.bak`. See [hook setup and behavior](HOOKS.md) for host-specific paths and schemas.
+
+- A missing binary or hook error exits successfully with empty output, allowing the original command to proceed.
+- `ESUNA_BIN` is used by hook scripts and the OpenCode plugin when it names an executable. Otherwise they use `esuna` from `PATH`.
+- Claude Code receives an updated command without a permission decision.
+- Cursor uses `permission: "ask"`, never `allow`.
+- Codex can return `permissionDecision: "allow"` only for a read-only rewrite when no host deny or ask rule matches. `ESUNA_CODEX_AUTO_ALLOW=0` disables this behavior.
+- With `--then` pipe shapers, the recall pointer is written to stderr so the shaper cannot drop it.
+- OpenCode's plugin calls `esuna hook opencode -- <command>` before shell execution.
+
+## Evaluation
+
+`esuna eval <session.json>` replays one session fixture. Fidelity violations exit 1. Recorded usage can produce `MoreTurns` or `CacheFracture` and exit 2. Run the suite with all required paths using this command.
+
+```sh
+esuna eval --suite evals/scenarios --runs evals/runs --pricing evals/pricing.toml
+```
+
+The suite replays scenarios under `evals/scenarios/` and compares recorded runs under `evals/runs/` once each scenario reaches its `min_runs` (5 by default). Below the threshold, the verdict is `not recorded`, not a win.
+
+With sufficient runs, the suite checks for increased turns, cache fracture, cost regression, and a success regression. Cost ranges that overlap are inconclusive. `--fail-on-regression` makes identified regressions exit 2. Fidelity violations remain exit 1. Ok, inconclusive, and not-recorded results exit 0. The suite does not call the network. Replay token figures use `ceil(bytes / 4)`, not a provider bill. Pricing entries are placeholders until accompanied by a source URL and date. See [evaluation instructions](../evals/README.md) for recorded-run setup and [verdict definitions](../evals/README.md#verdicts).
+
+## Related projects
+
+- [Eidolons](https://github.com/Rynaro/eidolons) is the agent team and development infrastructure vendored in this checkout.
+- [Magicite](https://github.com/Rynaro/magicite) is a local-first skill registry and router.
+- [Crystalium](https://github.com/Rynaro/crystalium) provides persistent memory for MCP agents.
