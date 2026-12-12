@@ -4,19 +4,21 @@
 
 <p align="center">Keep useful command output. Skip the repetition.</p>
 
-<p align="center">
-  <img src="assets/output-comparison.svg" alt="Use fewer tokens. Keep accuracy. Four local command replays show estimated tokens before and after filtering. Across 14 scenarios, estimated output tokens fell from 131,440 to 12,827, 90.2% fewer. A separate two-task pilot recorded 12/12 correct fields with and without Esuna and session tokens of 27,368 raw versus 27,339 with Esuna." width="100%">
-</p>
-
-Across [14 local replay scenarios](evals/README.md#reproducing-replay-aggregates), estimated output tokens fell **90.2%** from 131,440 to 12,827, including recall pointers and hints. The median byte reduction was **41.9%**, with large generated inputs driving the total. A [separate two-task pilot](evals/README.md#small-accuracy-pilot) recorded 12/12 correct fields with and without Esuna. The chart estimates tokens with `ceil(bytes / 4)`. This is not a provider bill.
-
 Put `esuna` in front of a command you already use.
 
 ```sh
 esuna cargo test
 ```
 
-Esuna runs the command, preserves its exit status, and trims repetitive output while keeping failures and useful diagnostics. Coding agents carry less noise between steps, and earlier conversation turns stay intact.
+Esuna preserves the command’s exit status and keeps failures and useful diagnostics visible while trimming repetitive output.
+
+| Measure | Raw | With Esuna | Change |
+|---|---:|---:|---:|
+| [Output tokens (14 replays)](evals/README.md#reproducing-replay-aggregates) | 131,440 | 12,827 | 90.2% fewer |
+| [Correct fields (2 tasks)](evals/README.md#small-accuracy-pilot) | 12/12 | 12/12 | Same |
+| [Session tokens (2 tasks)](evals/README.md#small-accuracy-pilot) | 27,368 | 27,339 | 0.11% fewer |
+
+Output tokens are estimated with `ceil(bytes / 4)`. This is not a provider bill. Large inputs drive the replay total. The median byte reduction was 41.9%. Accuracy and session tokens come from a separate pilot. [See command examples](assets/output-comparison.svg).
 
 Esuna works from the shell and supports Claude Code, Codex, Cursor, and OpenCode.
 
