@@ -84,7 +84,9 @@ Checked-in scenarios, waiting on recorded runs:
 | `rust-flow` | `evals/sessions/rust-flow.json` | n=0 (5 required) |
 | `terraform-plan-large` | `evals/sessions/terraform-plan-large.json` | n=0 (5 required) |
 
-These fixture runs are the ones where the bytes the host sees are smaller than the raw capture. `esuna filters test` passes on the same inputs. Captures that are already tight, and lossy results whose recall pointer would cost more estimated tokens than the shrink, stay off the chart.
+These charts count what the host sees for one fixture: the filtered body, plus a recall pointer when that pointer still costs fewer estimated tokens than the raw capture. The pointer embeds the recall directory path. This run used a path the same length as `~/.local/share/esuna/recall` (41 bytes). A longer path can tip a small shrink back to the raw capture. Colored `git diff` and `rg` only strip ANSI, so they have no pointer. `esuna filters test` passes on the same inputs. Captures that are already tight, and lossy results whose pointer would cost more than the shrink, stay off the chart.
+
+Weighted by those token counts, every fixture in `tests/fixtures/` is 81.1% fewer estimated tokens (63219 → 11918). The small chart is 19.3% fewer (610 → 492). The large chart is 91.6% fewer (54689 → 4602). est_tokens is ceil(bytes/4), not a provider bill.
 
 ```mermaid
 xychart-beta
@@ -92,17 +94,40 @@ xychart-beta
     x-axis ["cargo test fail", "cargo test ok", "pytest fail", "git status", "git diff color", "rg color"]
     y-axis "ceil(bytes / 4)" 0 --> 200
     bar "raw" [192, 148, 122, 90, 39, 19]
-    bar "filtered" [143, 88, 102, 63, 26, 4]
+    bar "filtered" [159, 104, 120, 79, 26, 4]
 ```
 
 | Fixture | Raw tokens | Filtered tokens |
 |---------|-----------:|----------------:|
-| `tests/fixtures/cargo-test-fail.txt` | 192 | 143 |
-| `tests/fixtures/cargo-test-ok.txt` | 148 | 88 |
-| `tests/fixtures/pytest.txt` | 122 | 102 |
-| `tests/fixtures/git-status.txt` | 90 | 63 |
+| `tests/fixtures/cargo-test-fail.txt` | 192 | 159 |
+| `tests/fixtures/cargo-test-ok.txt` | 148 | 104 |
+| `tests/fixtures/pytest.txt` | 122 | 120 |
+| `tests/fixtures/git-status.txt` | 90 | 79 |
 | `tests/fixtures/git-diff-color.txt` | 39 | 26 |
 | `tests/fixtures/rg-color.txt` | 19 | 4 |
+
+```mermaid
+xychart-beta
+    title "Large captures, same estimate"
+    x-axis ["rg large", "git diff large", "terraform plan", "cargo warnings"]
+    y-axis "ceil(bytes / 4)" 0 --> 40000
+    bar "raw" [36946, 11996, 4076, 1671]
+    bar "filtered" [1149, 1877, 1153, 423]
+```
+
+| Fixture | Raw tokens | Filtered tokens |
+|---------|-----------:|----------------:|
+| `tests/fixtures/grep-large.txt` | 36946 | 1149 |
+| `tests/fixtures/git-diff-large.txt` | 11996 | 1877 |
+| `tests/fixtures/terraform-plan.txt` | 4076 | 1153 |
+| `tests/fixtures/cargo-build-repeat-warnings.txt` | 1671 | 423 |
+| `tests/fixtures/bundle-ok.txt` | 774 | 90 |
+| `tests/fixtures/docker-compose-fail.txt` | 304 | 72 |
+| `tests/fixtures/kubectl-describe.txt` | 262 | 141 |
+| `tests/fixtures/docker-build-fail.txt` | 304 | 292 |
+| `tests/fixtures/find-ok.txt` | 196 | 179 |
+| `tests/fixtures/git-push-rejected.txt` | 106 | 100 |
+| `tests/fixtures/terraform-init.txt` | 64 | 58 |
 
 ## Install, history, and drafts
 
