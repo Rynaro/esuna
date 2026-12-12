@@ -52,6 +52,8 @@ pub fn record(run: &RunRecord) {
     );
 }
 
+/// `via` is `recall` for a full read, `lines` for `--lines` / `--head` /
+/// `--tail` / `--grep`, or `query` for `esuna query`.
 pub fn record_recall(recall_hash: &str, via: &str) {
     if !db::history_enabled() || recall_hash.is_empty() {
         return;

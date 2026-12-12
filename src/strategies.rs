@@ -171,7 +171,7 @@ pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Pa
             pointer: None,
         };
     };
-    let Ok(stored) = recall::store(dir, raw) else {
+    let Ok(stored) = recall::store_shown(dir, raw, &body, ctx.command, ctx.exit_code) else {
         return Shown {
             text: raw.to_string(),
             archived: None,
@@ -181,15 +181,15 @@ pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Pa
     if let Some(hash) = recall::archive_hash(&stored.path) {
         let _ = recall::note_origin(dir, &hash, &filter.id);
     }
-    let pointer = recall::pointer(&stored, ctx.exit_code);
-    let shown = with_pointer(&body, &pointer);
-    if crate::tokens::estimate_tokens(&shown) > crate::tokens::estimate_tokens(raw) {
+    let full = recall::pointer(&stored, ctx.exit_code);
+    let Some(pointer) = pointer_that_fits(&body, &full, raw) else {
         return Shown {
             text: raw.to_string(),
             archived: None,
             pointer: None,
         };
-    }
+    };
+    let shown = with_pointer(&body, &pointer);
     if ctx.pipe.is_some() {
         return Shown {
             text: body,
@@ -202,6 +202,23 @@ pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Pa
         archived: Some(stored.path),
         pointer: None,
     }
+}
+
+/// Append `pointer`, which may include the query hint on a second line.
+/// Callers count that extra line and may pass the raw line alone when the
+/// hint would cost more than the shrink.
+fn pointer_that_fits(body: &str, pointer: &str, raw: &str) -> Option<String> {
+    let full = with_pointer(body, pointer);
+    if crate::tokens::estimate_tokens(&full) <= crate::tokens::estimate_tokens(raw) {
+        return Some(pointer.to_string());
+    }
+    if let Some((head, _)) = pointer.split_once('\n') {
+        let trimmed = with_pointer(body, head);
+        if crate::tokens::estimate_tokens(&trimmed) <= crate::tokens::estimate_tokens(raw) {
+            return Some(head.to_string());
+        }
+    }
+    None
 }
 
 fn with_pointer(body: &str, pointer: &str) -> String {

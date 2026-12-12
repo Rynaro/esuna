@@ -6,7 +6,7 @@ Rust **0.1.0**, **Apache-2.0** (see [License](#license)), unpublished (`publish 
 
 ## What it does
 
-Esuna is a deterministic command filter for agent hosts. A hook rewrites shell commands so each matched segment runs through `esuna <tool>`, or through `esuna --then '<shaper>' <tool>` when the segment is a single `head`, `tail`, or `grep` pipe. Esuna executes the real argv, then shrinks noisy stdout with tool-specific strategies. When filtering is lossy, it archives the raw output and appends a pointer line agents can follow later. `esuna recall <hash>` restores those archived bytes. Conversation history and transcripts are not rewritten—only the command output the host sees from the wrapped run changes.
+Esuna is a deterministic command filter for agent hosts. A hook rewrites shell commands so each matched segment runs through `esuna <tool>`, or through `esuna --then '<shaper>' <tool>` when the segment is a single `head`, `tail`, or `grep` pipe. Esuna executes the real argv, then shrinks noisy stdout with tool-specific strategies. When filtering is lossy, it archives the raw output and appends a pointer agents can follow later. `esuna recall <hash>` restores those archived bytes. Large archives can also be searched with `esuna query`. Conversation history and transcripts are not rewritten—only the command output the host sees from the wrapped run changes.
 
 ## Start here
 
@@ -97,7 +97,7 @@ xychart-beta
 
 `esuna init` merges one fail-open hook per host. It recognizes its own entries by a command containing `esuna hook` and leaves every other entry untouched. `--dry-run` prints unified diffs and writes nothing. The first write copies the previous file to `<file>.esuna.bak` once. Hook paths and the OpenCode plugin directory are in [docs/HOOKS.md](docs/HOOKS.md).
 
-A filtered run then appends one history row: command class (`cargo test`, not the arguments), filter id, exit, wall time, byte counts, estimated tokens, whether the run was lossy, a recall hash, and a hash of the working directory. The database does not store arguments, paths, or output text. `ESUNA_HISTORY=0` writes no database. `ESUNA_DATA_DIR` selects the directory (the file is `esuna.db`); the default is `~/.local/share/esuna/esuna.db`. A corrupt or unreadable database does not change the command's output or exit code. `esuna hook` and `esuna rewrite` do not open it.
+A filtered run then appends one history row: command class (`cargo test`, not the arguments), filter id, exit, wall time, byte counts, estimated tokens, whether the run was lossy, a recall hash, and a hash of the working directory. The runs table does not store arguments, paths, or output text. `ESUNA_HISTORY=0` writes no database. `ESUNA_DATA_DIR` selects the directory (the file is `esuna.db`); the default is `~/.local/share/esuna/esuna.db`. A corrupt or unreadable database does not change the command's exit code. Overflow indexing is skipped in that case, so the pointer has no `query:` line; the archive is still readable. `esuna hook` and `esuna rewrite` do not open it.
 
 `esuna gain` prints those estimates with the counts they come from. Estimated tokens are `ceil(bytes/4)`, **not a provider bill**. Recall rate is recalls divided by lossy runs, shown as both numbers.
 
@@ -114,7 +114,8 @@ Esuna rewrites matched command segments and does not widen host permissions. Cla
 | `esuna rewrite -- <command>` | Print rewritten command on stdout |
 | `esuna <tool> [args...]` | Run the real tool and present filtered stdout |
 | `esuna --then '<shaper>' [--] <tool> [args...]` | Filter the tool, then run `head`, `tail`, or `grep` on that stdout |
-| `esuna recall <hash\|prefix\|path>` | Restore archived bytes. `--list [--json]`, `--prune` |
+| `esuna recall <hash\|prefix\|path>` | Restore archived bytes. `--list [--json]`, `--prune`, `--lines A:B`, `--head N`, `--tail N`, `--grep RE` |
+| `esuna query <hash\|prefix> <terms...>` | Search an overflow index. `--limit`, `--context`, `--max-bytes`, `--regex`, `--fts`, `--json` |
 | `esuna trust [--path dir] [--yes]` | Approve repo-local `.esuna/` filters |
 | `esuna trust --status [--json]` | Exit 1 when a project filter is untrusted |
 | `esuna untrust [--path dir]` | Forget a project's filter approval |
@@ -256,9 +257,20 @@ Pointer line format. `bytes` and `lines` describe the original command output. `
 ```text
 raw: {path} bytes={n} lines={n} exit={exit_code}
 raw: {path} bytes={n} lines={n} exit={exit_code}  redacted={n}
+query: esuna query {hash8} "<terms>" | esuna recall {hash8} --lines A:B
 ```
 
+The `query:` line is present only when an overflow index exists for that archive. `"<terms>"` and `A:B` are literal placeholders. `hash8` is the first eight hex characters of the recall hash.
+
 Redaction runs only on bytes written to the archive, never on output shown to the host. It is best-effort (common cloud, GitHub, Slack, JWT, bearer, private-key, URL-credential, and assignment shapes). A redacted archive is not byte-identical to the original command output; `redacted=N` is how the agent can tell.
+
+## Searching overflow
+
+When an archived entry is at least 12288 bytes, or the text shown to the host omitted lines, esuna indexes the redacted archive in the same SQLite file (`user_version` 2). Indexing is best-effort. If the database is missing, locked, newer than this build, or `ESUNA_HISTORY=0`, the command's exit code is unchanged, the archive is still written, and the pointer has no `query:` line.
+
+`esuna query <hash|prefix> <terms...>` searches that index and prints matching chunks. It does not change anything already shown. Terms are split on whitespace and each one is quoted for FTS5, so characters such as `"`, `*`, `:`, and `-` are literals. `--fts` passes the terms through as raw FTS5 syntax. `--regex` scans that document's chunks with a regular expression instead. Porter and trigram rankings are fused with reciprocal rank fusion. `--limit` defaults to 5, `--context` to 2 lines from the archive, and `--max-bytes` to 4000. A hit looks like `[L120-148 · score 0.031]` followed by the chunk text. If more hits were dropped, the output ends with `… [N more hits; raise --limit]`. No matches prints `no matches` and exits 0. An unknown hash exits 1 with `no overflow index for <hash>` on stderr. An ambiguous prefix exits 1.
+
+`esuna recall <hash> --lines A:B` prints that inclusive range of the archive. `--head N`, `--tail N`, and `--grep RE` also slice the archive file and do not consult the index. Pruning an archive file deletes its index rows. `esuna hook` and `esuna rewrite` still do not open the database.
 
 ## Architecture
 
@@ -270,8 +282,9 @@ flowchart TD
   X --> E["esuna tool runs the real argv"]
   E --> P[strategies present]
   P -->|lossless or lower estimate| S[Show that output]
-  P -->|lossy shrink| A["Archive raw bytes and append raw: pointer"]
+  P -->|lossy shrink| A["Archive raw bytes and append a pointer"]
   A --> L["Later: esuna recall hash prints the archive"]
+  A --> Q["Large or line-omitting archives: FTS5 index, esuna query"]
 ```
 
 ## Develop

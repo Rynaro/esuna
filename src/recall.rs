@@ -15,6 +15,8 @@ pub struct Recall {
     pub bytes: usize,
     pub lines: usize,
     pub redacted: usize,
+    /// True when the redacted archive was written to the overflow index.
+    pub indexed: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +72,41 @@ pub fn store(dir: &Path, raw: &str) -> Result<Recall, String> {
 }
 
 pub fn store_with(dir: &Path, raw: &str, policy: &RecallPolicy) -> Result<Recall, String> {
+    store_inner(dir, raw, policy, None)
+}
+
+/// Store `raw`, then index the redacted text when it is large or `shown` omitted lines.
+pub(crate) fn store_shown(
+    dir: &Path,
+    raw: &str,
+    shown: &str,
+    command: &str,
+    exit_code: i32,
+) -> Result<Recall, String> {
+    store_inner(
+        dir,
+        raw,
+        &RecallPolicy::from_env(),
+        Some(ShownIndex {
+            shown,
+            command,
+            exit_code,
+        }),
+    )
+}
+
+struct ShownIndex<'a> {
+    shown: &'a str,
+    command: &'a str,
+    exit_code: i32,
+}
+
+fn store_inner(
+    dir: &Path,
+    raw: &str,
+    policy: &RecallPolicy,
+    shown: Option<ShownIndex<'_>>,
+) -> Result<Recall, String> {
     let (stored_text, redacted) = if policy.redact {
         redact::redact(raw)
     } else {
@@ -100,12 +137,47 @@ pub fn store_with(dir: &Path, raw: &str, policy: &RecallPolicy) -> Result<Recall
     if prune_due(dir) {
         let _ = prune_keeping(dir, policy, Some(&path));
     }
+    let omitted = shown
+        .as_ref()
+        .is_some_and(|item| omitted_lines(raw, item.shown));
+    let large = stored_text.len() >= crate::overflow::OVERFLOW_MIN_BYTES
+        || raw.len() >= crate::overflow::OVERFLOW_MIN_BYTES;
+    let mut indexed = false;
+    if large || omitted {
+        let (command_class, exit) = match shown.as_ref() {
+            Some(item) => (
+                crate::history::classify_command(item.command),
+                item.exit_code,
+            ),
+            None => (String::new(), 0),
+        };
+        let wrote = crate::overflow::index(
+            &hash,
+            &stored_text,
+            &crate::overflow::DocMeta {
+                command_class,
+                exit,
+            },
+        );
+        indexed = wrote.is_ok() || crate::overflow::is_indexed(&hash);
+    }
     Ok(Recall {
         path,
         bytes: raw.len(),
         lines: raw.lines().count(),
         redacted,
+        indexed,
     })
+}
+
+fn omitted_lines(raw: &str, shown: &str) -> bool {
+    if shown
+        .lines()
+        .any(|line| line.contains("lines omitted") || line.contains("omitted in hunk"))
+    {
+        return true;
+    }
+    shown.lines().count() < raw.lines().count()
 }
 
 pub fn prune(dir: &Path, policy: &RecallPolicy) -> Result<(), String> {
@@ -163,6 +235,12 @@ pub fn pointer(recall: &Recall, exit_code: i32) -> String {
     );
     if recall.redacted >= 1 {
         out.push_str(&format!("  redacted={}", recall.redacted));
+    }
+    if recall.indexed {
+        if let Some(hash) = archive_hash(&recall.path) {
+            out.push('\n');
+            out.push_str(&crate::overflow::hint(&hash));
+        }
     }
     out
 }
@@ -268,7 +346,7 @@ fn prune_keeping(dir: &Path, policy: &RecallPolicy, keep: Option<&Path>) -> Resu
             .map(|age| age > ttl)
             .unwrap_or(false);
         if expired {
-            let _ = fs::remove_file(&item.path);
+            discard_archive(dir, &item.path);
         }
     }
     let mut items = list_managed(dir);
@@ -281,7 +359,7 @@ fn prune_keeping(dir: &Path, policy: &RecallPolicy, keep: Option<&Path>) -> Resu
         if is_kept(&item.path, keep) {
             continue;
         }
-        if fs::remove_file(&item.path).is_ok() {
+        if discard_archive(dir, &item.path) {
             total = total.saturating_sub(item.len);
         }
     }
@@ -344,6 +422,22 @@ fn skip_name(name: &std::ffi::OsStr) -> bool {
 
 fn is_kept(path: &Path, keep: Option<&Path>) -> bool {
     keep.is_some_and(|keep| path == keep)
+}
+
+fn discard_archive(dir: &Path, path: &Path) -> bool {
+    let hash = archive_hash(path);
+    if fs::remove_file(path).is_err() {
+        return false;
+    }
+    if let Some(hash) = hash {
+        if !archive_files(dir)
+            .iter()
+            .any(|(item_hash, _, _)| item_hash == &hash)
+        {
+            let _ = crate::overflow::delete_hash(&hash);
+        }
+    }
+    true
 }
 
 fn prefer(paths: &[PathBuf]) -> PathBuf {

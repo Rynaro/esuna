@@ -155,7 +155,11 @@ fn lossy_output_points_at_the_original_bytes() {
         &Ctx::new("cargo test", exit_code),
         Some(dir.path()),
     );
-    let pointer = shown.text.lines().last().expect("pointer");
+    let pointer = shown
+        .text
+        .lines()
+        .find(|line| line.starts_with("raw: "))
+        .expect("pointer");
     assert!(pointer.starts_with("raw: "), "{pointer}");
     assert!(
         pointer.contains(&format!("bytes={}", raw.len())),

@@ -10,6 +10,7 @@ mod cmd_gain;
 mod cmd_history;
 mod cmd_init;
 mod cmd_learn;
+mod cmd_query;
 mod cmd_trust;
 mod config;
 mod db;
@@ -24,6 +25,7 @@ mod hook;
 mod hostrules;
 mod init;
 mod learn;
+mod overflow;
 mod pipe;
 mod recall;
 pub mod redact;
@@ -75,6 +77,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
         "gain" => cmd_gain::cmd_gain(&args[1..]),
         "discover" => cmd_discover::cmd_discover(&args[1..]),
         "learn" => cmd_learn::cmd_learn(&args[1..]),
+        "query" => cmd_query::cmd_query(&args[1..]),
         "history" => cmd_history::cmd_history(&args[1..]),
         "--then" => Ok(cmd_then(&args[1..])),
         other if other.starts_with('-') => Err(format!("unknown flag {other}")),
@@ -118,23 +121,58 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let mut json = false;
     let mut do_prune = false;
     let mut id: Option<&str> = None;
-    for arg in args {
+    let mut slice: Option<RecallSlice> = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        let arg = &args[index];
         match arg.as_str() {
             "--" => {}
             "--list" => list = true,
             "--json" => json = true,
             "--prune" => do_prune = true,
+            "--lines" => {
+                index += 1;
+                let spec = args.get(index).ok_or("usage: --lines A:B")?;
+                let (start, end) = parse_line_range(spec)?;
+                set_slice(&mut slice, RecallSlice::Lines { start, end })?;
+            }
+            "--head" => {
+                index += 1;
+                let spec = args.get(index).ok_or("usage: --head N")?;
+                set_slice(&mut slice, RecallSlice::Head(parse_count("--head", spec)?))?;
+            }
+            "--tail" => {
+                index += 1;
+                let spec = args.get(index).ok_or("usage: --tail N")?;
+                set_slice(&mut slice, RecallSlice::Tail(parse_count("--tail", spec)?))?;
+            }
+            "--grep" => {
+                index += 1;
+                let spec = args.get(index).ok_or("usage: --grep RE")?;
+                let re = regex::Regex::new(spec).map_err(|err| format!("invalid regex: {err}"))?;
+                set_slice(&mut slice, RecallSlice::Grep(re))?;
+            }
             other if other.starts_with('-') => return Err(format!("unknown flag {other}")),
             other => {
                 if id.is_some() {
-                    return Err("usage: esuna recall <hash|prefix|path>".into());
+                    return Err(
+                        "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE]"
+                            .into(),
+                    );
                 }
                 id = Some(other);
             }
         }
+        index += 1;
     }
     if json && !list {
         return Err("usage: esuna recall --list [--json]".into());
+    }
+    if slice.is_some() && list {
+        return Err(
+            "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE]"
+                .into(),
+        );
     }
     let dir = recall_dir();
     if do_prune {
@@ -144,7 +182,7 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
         print_recall_list(&dir, json)?;
         return Ok(0);
     }
-    if do_prune {
+    if do_prune && id.is_none() {
         return Ok(0);
     }
     let id = id.ok_or("usage: esuna recall <hash|prefix|path>")?;
@@ -152,6 +190,17 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let bytes = read_archive(&path)?;
     let mut stdout = std::io::stdout().lock();
     use std::io::Write;
+    if let Some(slice) = slice {
+        let text = String::from_utf8(bytes).map_err(|err| err.to_string())?;
+        let sliced = slice_archive(&text, &slice);
+        stdout
+            .write_all(sliced.as_bytes())
+            .map_err(|err| err.to_string())?;
+        if let Some(hash) = recall::archive_hash(&path) {
+            history::record_recall(&hash, "lines");
+        }
+        return Ok(0);
+    }
     stdout.write_all(&bytes).map_err(|err| err.to_string())?;
     if let Some(hash) = recall::archive_hash(&path) {
         if let Some(dir) = path.parent() {
@@ -160,6 +209,97 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
         history::record_recall(&hash, "recall");
     }
     Ok(0)
+}
+
+enum RecallSlice {
+    Lines { start: usize, end: usize },
+    Head(usize),
+    Tail(usize),
+    Grep(regex::Regex),
+}
+
+fn set_slice(slot: &mut Option<RecallSlice>, next: RecallSlice) -> Result<(), String> {
+    if slot.is_some() {
+        return Err(
+            "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE]"
+                .into(),
+        );
+    }
+    *slot = Some(next);
+    Ok(())
+}
+
+fn parse_line_range(spec: &str) -> Result<(usize, usize), String> {
+    let Some((left, right)) = spec.split_once(':') else {
+        return Err("usage: --lines A:B".into());
+    };
+    let start = parse_count("--lines", left)?;
+    let end = parse_count("--lines", right)?;
+    if start == 0 || end == 0 || start > end {
+        return Err("usage: --lines A:B".into());
+    }
+    Ok((start, end))
+}
+
+fn parse_count(flag: &str, value: &str) -> Result<usize, String> {
+    if value.is_empty()
+        || value.starts_with('+')
+        || !value.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return Err(format!("usage: {flag} N"));
+    }
+    value.parse().map_err(|_| format!("usage: {flag} N"))
+}
+
+fn slice_archive(text: &str, slice: &RecallSlice) -> String {
+    match slice {
+        RecallSlice::Lines { start, end } => take_lines(text, *start, *end),
+        RecallSlice::Head(count) => {
+            if *count == 0 {
+                String::new()
+            } else {
+                take_lines(text, 1, *count)
+            }
+        }
+        RecallSlice::Tail(count) => {
+            let total = text.lines().count();
+            if *count == 0 || total == 0 {
+                String::new()
+            } else if *count >= total {
+                take_lines(text, 1, total)
+            } else {
+                take_lines(text, total - count + 1, total)
+            }
+        }
+        RecallSlice::Grep(re) => {
+            let mut out = String::new();
+            for piece in text.split_inclusive('\n') {
+                let line = piece.trim_end_matches(['\n', '\r']);
+                if re.is_match(line) {
+                    out.push_str(piece);
+                }
+            }
+            out
+        }
+    }
+}
+
+fn take_lines(text: &str, start: usize, end: usize) -> String {
+    if start == 0 || end < start {
+        return String::new();
+    }
+    let mut out = String::new();
+    for (index, piece) in text.split_inclusive('\n').enumerate() {
+        let number = index + 1;
+        if number < start {
+            continue;
+        }
+        if number > end {
+            break;
+        }
+        out.push_str(piece);
+    }
+    out
 }
 
 fn print_recall_list(dir: &std::path::Path, json: bool) -> Result<(), String> {
@@ -294,6 +434,14 @@ esuna {version} — filter agent command output
                                  print archived raw bytes
                                  --list [--json]   list the archive
                                  --prune           delete expired and over-cap files
+                                 --lines A:B       print that inclusive line range
+                                 --head N          print the first N lines
+                                 --tail N          print the last N lines
+                                 --grep RE         print lines matching RE
+  esuna query <hash|prefix> <terms...>
+                                 search an overflow index
+                                 --limit 5 --context 2 --max-bytes 4000
+                                 --regex --fts --json
   esuna trust [--path dir] [--yes]
                                  approve project .esuna filters
   esuna trust --status [--path dir] [--json]

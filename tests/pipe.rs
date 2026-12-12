@@ -256,7 +256,9 @@ fn present_is_never_worse_for_every_fixture_and_shaper() {
 
 fn fixture_case(name: &str) -> (&'static str, &'static str) {
     match name {
-        "cargo-test-fail.txt" | "cargo-test-ok.txt" => ("cargo-test", "cargo test"),
+        "cargo-test-fail.txt" | "cargo-test-ok.txt" | "overflow-large.txt" => {
+            ("cargo-test", "cargo test")
+        }
         "cargo-build-fail.txt" => ("compiler", "cargo build"),
         "go-build-fail.txt" => ("compiler", "go build"),
         "go-test.txt" => ("go-test", "go test"),

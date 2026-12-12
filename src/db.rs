@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const USER_VERSION: i32 = 1;
+pub const USER_VERSION: i32 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS runs (
@@ -31,6 +31,35 @@ CREATE TABLE IF NOT EXISTS recalls (
 );
 CREATE INDEX IF NOT EXISTS runs_ts ON runs(ts);
 CREATE INDEX IF NOT EXISTS runs_hash ON runs(recall_hash);
+CREATE TABLE IF NOT EXISTS docs (
+  hash TEXT PRIMARY KEY,
+  ts INTEGER,
+  command_class TEXT,
+  exit INTEGER,
+  bytes INTEGER,
+  lines INTEGER
+);
+CREATE TABLE IF NOT EXISTS chunks (
+  id INTEGER PRIMARY KEY,
+  hash TEXT NOT NULL,
+  seq INTEGER,
+  line_start INTEGER,
+  line_end INTEGER,
+  text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chunks_hash ON chunks(hash, seq);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_porter USING fts5(
+  text,
+  content='chunks',
+  content_rowid='id',
+  tokenize='porter unicode61'
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_tri USING fts5(
+  text,
+  content='chunks',
+  content_rowid='id',
+  tokenize='trigram'
+);
 ";
 
 pub fn history_enabled() -> bool {
@@ -84,7 +113,7 @@ fn open_path(path: &Path) -> Result<Connection, ()> {
     Ok(conn)
 }
 
-fn migrate(conn: &Connection) -> Result<(), ()> {
+pub(crate) fn migrate(conn: &Connection) -> Result<(), ()> {
     let version: i32 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|_| ())?;
@@ -114,5 +143,85 @@ mod tests {
             )
             .expect("compile option");
         assert_eq!(enabled, 1);
+    }
+
+    #[test]
+    fn migration_from_zero_and_from_one_keeps_history_and_adds_overflow() {
+        let fresh = Connection::open_in_memory().expect("memory");
+        migrate(&fresh).expect("migrate empty");
+        let version: i32 = fresh
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("version");
+        assert_eq!(version, USER_VERSION);
+        fresh
+            .execute(
+                "INSERT INTO docs (hash, ts, command_class, exit, bytes, lines) VALUES ('abc', 1, 'git status', 0, 4, 1)",
+                [],
+            )
+            .expect("docs insert");
+
+        let upgraded = Connection::open_in_memory().expect("memory");
+        upgraded
+            .execute_batch(
+                "
+                CREATE TABLE runs (
+                  id INTEGER PRIMARY KEY,
+                  ts INTEGER NOT NULL,
+                  cmd_class TEXT NOT NULL,
+                  filter_id TEXT,
+                  exit INTEGER,
+                  ms INTEGER,
+                  raw_bytes INTEGER,
+                  shown_bytes INTEGER,
+                  est_raw INTEGER,
+                  est_shown INTEGER,
+                  lossy INTEGER,
+                  recall_hash TEXT,
+                  project_hash TEXT
+                );
+                CREATE TABLE recalls (
+                  id INTEGER PRIMARY KEY,
+                  ts INTEGER NOT NULL,
+                  recall_hash TEXT,
+                  via TEXT
+                );
+                INSERT INTO runs (ts, cmd_class, recall_hash) VALUES (7, 'cargo test', 'deadbeef');
+                INSERT INTO recalls (ts, recall_hash, via) VALUES (7, 'deadbeef', 'recall');
+                PRAGMA user_version = 1;
+                ",
+            )
+            .expect("v1 schema");
+        migrate(&upgraded).expect("migrate v1");
+        let version: i32 = upgraded
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("version");
+        assert_eq!(version, USER_VERSION);
+        let class: String = upgraded
+            .query_row("SELECT cmd_class FROM runs", [], |row| row.get(0))
+            .expect("run");
+        assert_eq!(class, "cargo test");
+        let via: String = upgraded
+            .query_row("SELECT via FROM recalls", [], |row| row.get(0))
+            .expect("recall");
+        assert_eq!(via, "recall");
+        let docs: i64 = upgraded
+            .query_row("SELECT COUNT(*) FROM docs", [], |row| row.get(0))
+            .expect("docs");
+        assert_eq!(docs, 0);
+        let porter: i64 = upgraded
+            .query_row("SELECT COUNT(*) FROM chunks_porter", [], |row| row.get(0))
+            .expect("porter");
+        assert_eq!(porter, 0);
+    }
+
+    #[test]
+    fn newer_user_version_fails_closed() {
+        let dir = tempfile::tempdir().expect("temp");
+        let path = dir.path().join("esuna.db");
+        let conn = Connection::open(&path).expect("create");
+        conn.execute_batch("PRAGMA user_version = 3;")
+            .expect("bump");
+        drop(conn);
+        assert!(open_path(&path).is_err());
     }
 }
