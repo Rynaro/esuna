@@ -1,0 +1,8 @@
+{
+  "id": "docker-build-fail",
+  "description": "Replay a failing docker build.",
+  "repo": ".",
+  "sessions": ["evals/sessions/docker-build-fail.json"],
+  "task": "Keep the failing build step.",
+  "min_runs": 5
+}

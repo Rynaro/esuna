@@ -1,0 +1,17 @@
+{
+  "name": "repeat-test-loop",
+  "calls": [
+    {
+      "command": "cargo test",
+      "fixture": "tests/fixtures/cargo-test-fail.txt"
+    },
+    {
+      "command": "cargo test",
+      "fixture": "tests/fixtures/cargo-test-ok.txt"
+    },
+    {
+      "command": "cargo test",
+      "fixture": "tests/fixtures/cargo-test-ok.txt"
+    }
+  ]
+}

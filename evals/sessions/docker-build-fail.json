@@ -1,0 +1,9 @@
+{
+  "name": "docker-build-fail",
+  "calls": [
+    {
+      "command": "docker build",
+      "fixture": "tests/fixtures/docker-build-fail.txt"
+    }
+  ]
+}

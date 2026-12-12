@@ -1,0 +1,8 @@
+{
+  "id": "infra-flow",
+  "description": "Replay a Docker, kubectl, and Terraform session.",
+  "repo": ".",
+  "sessions": ["evals/sessions/infra-flow.json"],
+  "task": "Keep build, compose, and apply failures.",
+  "min_runs": 5
+}

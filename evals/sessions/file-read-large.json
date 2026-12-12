@@ -1,0 +1,9 @@
+{
+  "name": "file-read-large",
+  "calls": [
+    {
+      "command": "cat tests/fixtures/overflow-large.txt",
+      "fixture": "tests/fixtures/overflow-large.txt"
+    }
+  ]
+}

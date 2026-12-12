@@ -1,0 +1,8 @@
+{
+  "id": "js-flow",
+  "description": "Replay a JavaScript test, typecheck, and install session.",
+  "repo": ".",
+  "sessions": ["evals/sessions/js-flow.json"],
+  "task": "Keep jest, tsc, and npm audit failures.",
+  "min_runs": 5
+}

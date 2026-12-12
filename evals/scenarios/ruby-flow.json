@@ -1,0 +1,8 @@
+{
+  "id": "ruby-flow",
+  "description": "Replay a Ruby test, lint, and bundler session.",
+  "repo": ".",
+  "sessions": ["evals/sessions/ruby-flow.json"],
+  "task": "Keep rspec, rubocop, rails, and bundler failures.",
+  "min_runs": 5
+}

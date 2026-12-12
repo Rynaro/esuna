@@ -70,8 +70,19 @@ Checked-in scenarios, waiting on recorded runs:
 | Scenario | Session | Recorded runs |
 |----------|---------|---------------|
 | `cargo-failure` | `evals/sessions/cargo-failure.json` | n=0 (5 required) |
-| `grep-flood` | `evals/sessions/grep-flood.json` | n=0 (5 required) |
+| `docker-build-fail` | `evals/sessions/docker-build-fail.json` | n=0 (5 required) |
+| `file-read-large` | `evals/sessions/file-read-large.json` | n=0 (5 required) |
 | `git-diff-large` | `evals/sessions/git-diff-large.json` | n=0 (5 required) |
+| `git-fs-flow` | `evals/sessions/git-fs-flow.json` | n=0 (5 required) |
+| `grep-flood` | `evals/sessions/grep-flood.json` | n=0 (5 required) |
+| `infra-flow` | `evals/sessions/infra-flow.json` | n=0 (5 required) |
+| `js-flow` | `evals/sessions/js-flow.json` | n=0 (5 required) |
+| `js-jest-fail` | `evals/sessions/js-jest-fail.json` | n=0 (5 required) |
+| `repeat-test-loop` | `evals/sessions/repeat-test-loop.json` | n=0 (5 required) |
+| `ruby-flow` | `evals/sessions/ruby-flow.json` | n=0 (5 required) |
+| `ruby-rspec-fail` | `evals/sessions/ruby-rspec-fail.json` | n=0 (5 required) |
+| `rust-flow` | `evals/sessions/rust-flow.json` | n=0 (5 required) |
+| `terraform-plan-large` | `evals/sessions/terraform-plan-large.json` | n=0 (5 required) |
 
 These fixture runs are the ones where the bytes the host sees are smaller than the raw capture. `esuna filters test` passes on the same inputs. Captures that are already tight, and lossy results whose recall pointer would cost more estimated tokens than the shrink, stay off the chart.
 

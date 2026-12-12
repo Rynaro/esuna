@@ -430,7 +430,25 @@ fn checked_in_suite_replays_landed_scenarios_only() {
         .iter()
         .map(|scenario| scenario.id.as_str())
         .collect();
-    assert_eq!(ids, ["cargo-failure", "git-diff-large", "grep-flood"]);
+    assert_eq!(
+        ids,
+        [
+            "cargo-failure",
+            "docker-build-fail",
+            "file-read-large",
+            "git-diff-large",
+            "git-fs-flow",
+            "grep-flood",
+            "infra-flow",
+            "js-flow",
+            "js-jest-fail",
+            "repeat-test-loop",
+            "ruby-flow",
+            "ruby-rspec-fail",
+            "rust-flow",
+            "terraform-plan-large",
+        ]
+    );
     for scenario in &report.scenarios {
         assert_eq!(scenario.verdict, SuiteVerdict::NotRecorded);
         assert_eq!(scenario.detail, "n=0 (5 required)");

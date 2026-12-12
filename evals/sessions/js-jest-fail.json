@@ -1,0 +1,9 @@
+{
+  "name": "js-jest-fail",
+  "calls": [
+    {
+      "command": "jest",
+      "fixture": "tests/fixtures/jest-fail.txt"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "js-jest-fail",
+  "description": "Replay a failing jest run.",
+  "repo": ".",
+  "sessions": ["evals/sessions/js-jest-fail.json"],
+  "task": "Keep the FAIL block and the test summary.",
+  "min_runs": 5
+}

@@ -1,0 +1,9 @@
+{
+  "name": "terraform-plan-large",
+  "calls": [
+    {
+      "command": "terraform plan",
+      "fixture": "tests/fixtures/terraform-plan.txt"
+    }
+  ]
+}

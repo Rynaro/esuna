@@ -1,0 +1,8 @@
+{
+  "id": "git-fs-flow",
+  "description": "Replay git writes and filesystem listings.",
+  "repo": ".",
+  "sessions": ["evals/sessions/git-fs-flow.json"],
+  "task": "Keep commit and push failures and the diff.",
+  "min_runs": 5
+}

@@ -1,0 +1,8 @@
+{
+  "id": "repeat-test-loop",
+  "description": "Fix a failing test: run tests 3x with edits between.",
+  "repo": ".",
+  "sessions": ["evals/sessions/repeat-test-loop.json"],
+  "task": "Keep the failing assertion, then the passing reruns.",
+  "min_runs": 5
+}

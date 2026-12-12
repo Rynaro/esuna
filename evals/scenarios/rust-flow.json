@@ -1,0 +1,8 @@
+{
+  "id": "rust-flow",
+  "description": "Replay a Rust test and build session.",
+  "repo": ".",
+  "sessions": ["evals/sessions/rust-flow.json"],
+  "task": "Keep nextest, cargo test, build, and clippy failures.",
+  "min_runs": 5
+}

@@ -1,0 +1,8 @@
+{
+  "id": "ruby-rspec-fail",
+  "description": "Replay a failing rspec run.",
+  "repo": ".",
+  "sessions": ["evals/sessions/ruby-rspec-fail.json"],
+  "task": "Keep the failure blocks and the example summary.",
+  "min_runs": 5
+}

@@ -1,0 +1,8 @@
+{
+  "id": "file-read-large",
+  "description": "Replay a file read past the cat line cap.",
+  "repo": ".",
+  "sessions": ["evals/sessions/file-read-large.json"],
+  "task": "Keep a head, a tail, and the recall pointer.",
+  "min_runs": 5
+}

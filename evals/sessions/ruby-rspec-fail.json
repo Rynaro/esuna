@@ -1,0 +1,9 @@
+{
+  "name": "ruby-rspec-fail",
+  "calls": [
+    {
+      "command": "bundle exec rspec",
+      "fixture": "tests/fixtures/rspec-fail.txt"
+    }
+  ]
+}

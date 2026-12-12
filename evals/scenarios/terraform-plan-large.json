@@ -1,0 +1,8 @@
+{
+  "id": "terraform-plan-large",
+  "description": "Replay a large terraform plan.",
+  "repo": ".",
+  "sessions": ["evals/sessions/terraform-plan-large.json"],
+  "task": "Keep resource actions and the plan summary.",
+  "min_runs": 5
+}
