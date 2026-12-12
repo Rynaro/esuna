@@ -1,0 +1,8 @@
+{
+  "id": "grep-flood",
+  "description": "Replay a long rg match list.",
+  "repo": ".",
+  "sessions": ["evals/sessions/grep-flood.json"],
+  "task": "Shrink a long ripgrep capture without a fidelity violation.",
+  "min_runs": 5
+}

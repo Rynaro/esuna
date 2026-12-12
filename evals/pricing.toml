@@ -1,0 +1,11 @@
+# PLACEHOLDER RATES
+# These numbers are not a provider bill. No source URL and no retrieval date
+# are recorded for this file. A row may be replaced only when its rate has a
+# public source URL and the date that page was read.
+
+[[model]]
+label = "placeholder"
+input_per_million = 1.0
+output_per_million = 1.0
+cache_read_multiplier = 1.0
+cache_write_multiplier = 1.0

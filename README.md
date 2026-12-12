@@ -59,9 +59,19 @@ esuna rewrite -- env FOO=1 cargo test
 
 Esuna targets **cache-safe** filtering: shrink repetitive success noise while keeping failure bodies and diagnostics agents need for the next turn. Built-in rails include falling back to raw when a filter would yield an empty failure body, **never_worse** (show whichever of raw or filtered costs fewer estimated tokens), and skipping filtered output plus a pointer when that bundle would cost more than raw alone.
 
-`esuna eval <session.json>` runs session fixtures under `evals/sessions/` and can report fidelity violations (exit **1**) or conditions such as **CacheFracture** and **MoreTurns** (exit **2**). Token estimates use local **bytes ÷ 4**; that number is **not** a provider bill.
+`esuna eval <session.json>` replays one session fixture. A fidelity violation exits **1**. Recorded provider usage on that single session can exit **2** for **MoreTurns** or **CacheFracture**.
 
-`evals/sessions/cargo-failure.json` is the checked-in session: a failing `cargo test` capture plus a colored `git diff`. `esuna eval` reports **924 → 670** bytes (**231 → 168** estimated tokens), one recall pointer, **0** fidelity violations, and exit **0**. Provider usage is not recorded for that fixture.
+`esuna eval --suite` replays every scenario under `evals/scenarios/`, then compares recorded runs under `evals/runs/` once each arm has at least that scenario's `min_runs` (5 unless the scenario says otherwise). Below that count the verdict is **not recorded** (`n=<k> (<min_runs> required)`), which is not a win. With enough runs the first match wins: **MoreTurns** (median esuna turns above median raw turns plus `--turn-tolerance`), **CacheFracture** (median cache read down and median uncached input up), **CostRegression** (median cost up and the ranges do not overlap; overlap is **inconclusive** and exits **0**), a success regression (esuna passes more than one run fewer), or **ok**. `--fail-on-regression` turns those regressions into exit **2**. Fidelity violations still exit **1**. Inconclusive, not recorded, and ok exit **0**.
+
+Replay token figures are local **bytes ÷ 4**. Note: est_tokens is ceil(bytes/4), not a provider bill. Recorded runs are provider usage: the report shows `n` and ranges, and it does not print a percentage without that `n`. Rates in `evals/pricing.toml` are labeled placeholders until a source URL and date are attached. The suite does not call the network. Recording steps are in [evals/README.md](evals/README.md).
+
+Checked-in scenarios, waiting on recorded runs:
+
+| Scenario | Session | Recorded runs |
+|----------|---------|---------------|
+| `cargo-failure` | `evals/sessions/cargo-failure.json` | n=0 (5 required) |
+| `grep-flood` | `evals/sessions/grep-flood.json` | n=0 (5 required) |
+| `git-diff-large` | `evals/sessions/git-diff-large.json` | n=0 (5 required) |
 
 These fixture runs are the ones where the bytes the host sees are smaller than the raw capture. `esuna filters test` passes on the same inputs. Captures that are already tight, and lossy results whose recall pointer would cost more estimated tokens than the shrink, stay off the chart.
 
@@ -100,7 +110,8 @@ Esuna rewrites matched command segments and does not widen host permissions. Cla
 | `esuna untrust [--path dir]` | Forget a project's filter approval |
 | `esuna hook <agent>` | Host hook (`claude`, `cursor`, `codex`, `opencode`); reads JSON from stdin for Claude/Cursor/Codex |
 | `esuna filters test\|check\|list\|which\|run` | Exercise filter files. `esuna filter` is the same command. See `docs/FILTERS.md`. |
-| `esuna eval <session.json>` | Evaluate a session fixture |
+| `esuna eval <session.json>` | Replay one session fixture |
+| `esuna eval --suite <dir> --runs <dir> --pricing <file>` | Replay the suite and compare recorded runs |
 | `-h` / `--help`, `-V` / `--version` | Help or `esuna <version>` |
 
 `esuna hook opencode -- <command>` is used when the host passes a command argument (OpenCode plugin).
@@ -109,6 +120,7 @@ Eval:
 
 ```text
 usage: esuna eval <session.json> [--raw-usage <file> --filtered-usage <file>]
+usage: esuna eval --suite <dir> --runs <dir> --pricing <file> [--min-runs N] [--turn-tolerance N] [--json] [--fail-on-regression]
 ```
 
 Filters:
@@ -123,9 +135,9 @@ usage: esuna filters <test|check|list|which|run>
 
 | Code | When |
 |------|------|
-| **0** | Help, version; successful hook; `filters test` ok; `eval` ok or not recorded |
+| **0** | Help, version; successful hook; `filters test` ok; `eval` ok, not recorded, or inconclusive |
 | **1** | `rewrite` untouched; `filters test` failures; `eval` fidelity violations; dispatch error; `trust` without `--yes` off a terminal; `trust --status` when a project filter is untrusted |
-| **2** | Execute missing command; unsupported `--then` shaper; `eval` MoreTurns / CacheFracture |
+| **2** | Execute missing command; unsupported `--then` shaper; `eval` MoreTurns, CacheFracture, CostRegression, or a success regression (`--fail-on-regression` for the suite) |
 | **3** | `rewrite` produced a rewritten command |
 | **127** | Child spawn failure |
 | *(tool)* | Successful execute/passthrough returns the child exit code |
@@ -242,7 +254,7 @@ flowchart TD
   RW --> X[Host runs the rewritten command]
   X --> E["esuna tool runs the real argv"]
   E --> P[strategies present]
-  P -->|lossless or cheaper raw| S[Show that output]
+  P -->|lossless or lower estimate| S[Show that output]
   P -->|lossy shrink| A["Archive raw bytes and append raw: pointer"]
   A --> L["Later: esuna recall hash prints the archive"]
 ```
@@ -259,6 +271,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 cargo run --locked --quiet -- filters test
 cargo run --locked --quiet -- eval evals/sessions/cargo-failure.json
+cargo run --locked --quiet -- eval --suite evals/scenarios --runs evals/runs --pricing evals/pricing.toml --fail-on-regression
 ```
 
 Session fixtures for `esuna eval` live under `evals/sessions/`. Validate filters and a session locally:

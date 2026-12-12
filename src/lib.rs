@@ -3,6 +3,7 @@
 
 mod ansi;
 pub mod budget;
+mod cmd_eval_suite;
 mod cmd_filters;
 mod cmd_trust;
 mod config;
@@ -194,6 +195,19 @@ fn cmd_hook(args: &[String]) -> Result<i32, String> {
 }
 
 fn cmd_eval(args: &[String]) -> Result<i32, String> {
+    if args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--suite"
+                | "--runs"
+                | "--pricing"
+                | "--min-runs"
+                | "--turn-tolerance"
+                | "--fail-on-regression"
+        )
+    }) {
+        return cmd_eval_suite::run(args);
+    }
     let mut session = None;
     let mut raw_usage = None;
     let mut filtered_usage = None;
@@ -230,7 +244,7 @@ fn cmd_eval(args: &[String]) -> Result<i32, String> {
     Ok(eval::report_status(&report))
 }
 
-fn tempfile_dir() -> Result<std::path::PathBuf, String> {
+pub(crate) fn tempfile_dir() -> Result<std::path::PathBuf, String> {
     let dir = recall_dir().join("eval");
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
     Ok(dir)
@@ -268,6 +282,9 @@ esuna {version} — filter agent command output
   esuna filters <test|check|list|which|run>
                                  alias: esuna filter
   esuna eval <session.json>      compare raw and filtered session output
+  esuna eval --suite <dir> --runs <dir> --pricing <file>
+                                 compare recorded runs across scenarios
+                                 --fail-on-regression exits 2 on a regression
 
 ESUNA_DISABLED=1 on a command skips wrapping.
 ESUNA_RECALL_DIR sets the archive directory.

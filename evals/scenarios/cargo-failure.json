@@ -1,0 +1,8 @@
+{
+  "id": "cargo-failure",
+  "description": "Replay a failing cargo test and a colored git diff.",
+  "repo": ".",
+  "sessions": ["evals/sessions/cargo-failure.json"],
+  "task": "Keep the assertion and the diff hunk while shrinking the capture.",
+  "min_runs": 5
+}

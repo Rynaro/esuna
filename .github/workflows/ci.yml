@@ -25,6 +25,9 @@ jobs:
       - run: cargo run --locked --quiet -- eval evals/sessions/cargo-failure.json
         env:
           ESUNA_RECALL_DIR: ${{ runner.temp }}/esuna-recall
+      - run: cargo run --locked --quiet -- eval --suite evals/scenarios --runs evals/runs --pricing evals/pricing.toml --fail-on-regression
+        env:
+          ESUNA_RECALL_DIR: ${{ runner.temp }}/esuna-recall
 
   msrv:
     runs-on: ubuntu-latest

@@ -1,0 +1,8 @@
+{
+  "id": "git-diff-large",
+  "description": "Replay a long git diff.",
+  "repo": ".",
+  "sessions": ["evals/sessions/git-diff-large.json"],
+  "task": "Shrink a long diff capture without a fidelity violation.",
+  "min_runs": 5
+}

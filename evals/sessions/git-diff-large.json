@@ -1,0 +1,9 @@
+{
+  "name": "git-diff-large",
+  "calls": [
+    {
+      "command": "git diff",
+      "fixture": "tests/fixtures/git-diff-large.txt"
+    }
+  ]
+}

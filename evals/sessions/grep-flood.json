@@ -1,0 +1,9 @@
+{
+  "name": "grep-flood",
+  "calls": [
+    {
+      "command": "rg pattern",
+      "fixture": "tests/fixtures/grep-large.txt"
+    }
+  ]
+}
