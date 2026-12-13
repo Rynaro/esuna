@@ -103,6 +103,18 @@ If stdout exceeds the bound, or stdout or stderr contains invalid UTF-8 or NUL, 
 
 The option applies only to direct matching built-in Cargo test execution. Pipelines, custom filters, other Cargo commands, and disabled execution retain their usual behavior. Unset the variable to restore buffered execution. `ESUNA_DISABLED=1` remains the direct bypass for filtering and storage.
 
+## Optional numbered search preview
+
+Set `ESUNA_SEARCH_RUNS=1` for a direct successful `rg -n` or `grep -n` command handled by Esuna’s built-in search filter with empty stderr. On a numbered listing beyond the active line budget (200 rows by default), runs of at least 12 matching rows can be folded when paths, literal text, and numeric steps stay consistent. The preview retains complete run endpoints, changes, and diagnostics. It recognizes unchanged numeric fields and fields advancing by a consistent positive step. Its body is capped at 3 KiB and the complete preview with recall pointer at 4 KiB. If the format is unsupported, archive storage fails, or the preview does not fit, Esuna uses the existing output path.
+
+Try it on a repetitive listing.
+
+```sh
+ESUNA_SEARCH_RUNS=1 esuna rg -n pattern src
+```
+
+The option does not apply to pipelines, custom filters, failed commands, stderr-producing commands, or unnumbered output. Esuna skips it when nonempty `RIPGREP_CONFIG_PATH` or `GREP_OPTIONS` could change output. Filename-hidden results are supported only when the command searches one explicit file or standard input. Matches inside a folded run remain available in the raw archive with `esuna recall <path> --grep pattern`. For a known key in a stable file, scoped native search such as `rg -n -F pattern file` may return the exact record more directly.
+
 ## Repeat summaries, history, and calibration
 
 Some filters can collapse a repeated run. This requires the filter's repeat-collapse option, a prior run with the same session (or time window), project, and normalized command within the configured window, matching exit status and raw bytes, and stdout that is not a terminal. The default window is 20 minutes. A summary can replace the shown body only when it costs no more estimated tokens than either the raw output or the output that would ordinarily have been shown. Shaper pipes are not collapsed.
@@ -124,6 +136,7 @@ Environment variables override settings in user configuration.
 | `ESUNA_DISABLED=1` | Direct Esuna execution passes through original output and status without filtering, history, or archive writes. Disables command rewriting and hooks. Direct CLI execution also accepts `true`. |
 | `ESUNA_JEST_ASSERTIONS=1` | Opt in to complete assertion previews for supported direct built-in Jest failures |
 | `ESUNA_CARGO_LIVE_STDERR=1` | Opt in to live stderr for direct built-in `cargo test` |
+| `ESUNA_SEARCH_RUNS=1` | Opt in to compact predictable runs in supported numbered search output |
 | `ESUNA_RECALL_DIR` | Choose the recall archive directory |
 | `ESUNA_RECALL_MAX_BYTES` | Total archive limit, default 256 MiB |
 | `ESUNA_RECALL_MAX_ENTRY_BYTES` | Maximum uncompressed entry, default 32 MiB |

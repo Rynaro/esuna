@@ -16,6 +16,7 @@ The initial research found two Stage 1 defects. Wrapped `cat` could change unsaf
 | 2. First-view test evidence | Complete, opt-in | A recognized default Jest reporter can retain complete assertion groups with test titles and source frames. Ambiguous or unsupported formats use the existing output path. |
 | 3. Matched local task comparisons | Screening complete | Five randomized blocks across nine workflows, with pinned Esuna and peer binaries. Provider usage and actual model outcomes were unavailable, so confirmatory provider comparisons remain deferred. |
 | 4. Measured expansion | Local screening complete, opt-in | Live stderr for direct built-in Cargo tests passed local latency and output gates. It remains opt-in while broader workflow and host coverage are gathered. |
+| 5. Numbered search preview | Local screening complete, opt-in | Matched fixtures scored 10/10 with predictable runs and 0/10 with Esuna's default preview at both simulated display limits. See the [search comparison](../evals/OUTCOMES.md#opt-in-search-run-comparison). |
 
 ## Stage 1 — byte fidelity and recovery
 
@@ -45,13 +46,17 @@ A separate warm Cargo/libtest probe verified the behavior on real offline Rust t
 
 Set `ESUNA_CARGO_LIVE_STDERR=1` for direct built-in `cargo test` runs. Stderr streams live and is not included in recall archives. Safe stdout can still be compacted while at or below 1 MiB. Unsafe output and stdout overflow pass through and skip storage. Disable the variable to return to buffered behavior. See [CLI reference](REFERENCE.md#optional-live-cargo-stderr).
 
+## Stage 5 — numbered search preview
+
+The opt-in `ESUNA_SEARCH_RUNS=1` preview folds long runs of numbered `rg` or `grep` matches when paths, literal text, and numeric steps remain consistent. It retains full run boundaries, exceptional rows, and diagnostics. Omitted rows stay available through the raw recall archive. Unsupported formats and ambiguous file boundaries use the established search path. See [CLI reference](REFERENCE.md#optional-numbered-search-preview) and the [local matched screen](../evals/OUTCOMES.md#opt-in-search-run-comparison).
+
 ## Next checks and rollback
 
 - Measure supported hosts’ actual visible output and concurrent draining of stdout and stderr.
 - Expand local workflows only where discovery or task evidence shows demand.
 - Start provider-controlled comparisons only after defining the tasks, cache policy, sample size, and spend cap. Until then provider cost and solve effects remain unknown.
 - Use the offline outcome evaluator to validate answer grading and host record ingestion before any provider trial. Its scripted fixtures are screening evidence only.
-- Turn off `ESUNA_CARGO_LIVE_STDERR` or `ESUNA_JEST_ASSERTIONS` to return the affected command to the established behavior.
+- Unset `ESUNA_CARGO_LIVE_STDERR`, `ESUNA_JEST_ASSERTIONS`, or `ESUNA_SEARCH_RUNS` to return the affected command to the established behavior.
 
 Keep the native scoped command available where it answers a known-key search more directly. Defer broader formatters, host recovery integrations, and savings claims until matched, evidence-complete measurements support them.
 
