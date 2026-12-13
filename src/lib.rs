@@ -36,6 +36,7 @@ mod live_cargo;
 mod overflow;
 mod pipe;
 mod recall;
+mod records;
 pub mod redact;
 mod rewrite;
 mod search_runs;
@@ -77,6 +78,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
     match args[0].as_str() {
         "rewrite" => Ok(cmd_rewrite(&args[1..])),
         "recall" => cmd_recall(&args[1..]),
+        "records" => records::run(&args[1..]),
         "trust" => cmd_trust::cmd_trust(&args[1..]),
         "untrust" => cmd_trust::cmd_untrust(&args[1..]),
         "hook" => cmd_hook(&args[1..]),
@@ -544,6 +546,8 @@ esuna {version} — filter agent command output
                                  search an overflow index
                                  --limit 5 --context 2 --max-bytes 4000
                                  --regex --fts --json
+  esuna records [FILE|-]        select whole JSON or JSONL records within a byte cap
+                                 esuna records --help for selection and pagination
   esuna trust [--path dir] [--yes]
                                  approve project .esuna filters
   esuna trust --status [--path dir] [--json]
