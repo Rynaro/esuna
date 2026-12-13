@@ -2,7 +2,7 @@ use aho_corasick::AhoCorasick;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
 use std::cell::OnceCell;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 
 const CURSOR_PREFIX: &str = "--cursor ";
 const CURSOR_VERSION: u8 = 1;
@@ -46,6 +46,7 @@ impl OffsetWidth {
 pub(crate) enum Request<'a> {
     First,
     Resume(Cursor<'a>),
+    Session,
 }
 
 pub(crate) struct Cursor<'a> {
@@ -79,34 +80,21 @@ pub(super) fn run(
     literals: &mut [&str],
     cap: usize,
     request: Request<'_>,
-) -> Result<(i32, bool), String> {
+    mut record_delivery: impl FnMut(),
+) -> Result<i32, String> {
     literals.sort_unstable();
-    let width = OffsetWidth::for_archive(text.len() as u64);
-    let continuation_bytes = width.continuation_bytes();
-    let context = OnceCell::new();
-    let token = |offset: usize| {
-        encode_cursor(
-            context.get_or_init(|| cursor_context(text, literals)),
-            offset as u64,
-            width,
-        )
+    let archive = Archive {
+        text,
+        literals,
+        width: OffsetWidth::for_archive(text.len() as u64),
+        context: OnceCell::new(),
     };
-    let start = match request {
-        Request::First => 0,
-        Request::Resume(cursor) => {
-            let offset = cursor.offset;
-            if offset == 0
-                || offset >= text.len()
-                || text.as_bytes()[offset - 1] != b'\n'
-                || cursor.token.len() != width.token_bytes()
-                || token(offset) != cursor.token
-            {
-                return Err("recall cursor does not match this archive and literal set".into());
-            }
-            offset
-        }
+    let session = matches!(request, Request::Session);
+    let mut start = match request {
+        Request::First | Request::Session => 0,
+        Request::Resume(cursor) => archive.resume(cursor)?,
     };
-    let matcher = match &*literals {
+    let matcher = match archive.literals {
         [_] => None,
         literals => Some(
             AhoCorasick::new(literals.iter().copied())
@@ -115,46 +103,126 @@ pub(super) fn run(
     };
     let matches = |line: &str| match &matcher {
         Some(matcher) => matcher.is_match(line),
-        None => line.contains(literals[0]),
+        None => line.contains(archive.literals[0]),
     };
-
-    let remaining = &text[start..];
-    let (until, next) = match select(remaining, cap, continuation_bytes, matches) {
-        Selection::Empty => return Ok((1, false)),
-        Selection::Complete => (remaining.len(), None),
-        Selection::Partial(next) => (next, Some(token(start + next))),
-        Selection::Blocked(needed) => {
-            let hint = format!("--max-bytes {needed}\n");
-            if hint.len() <= cap {
-                io::stderr()
-                    .lock()
-                    .write_all(hint.as_bytes())
-                    .map_err(|err| err.to_string())?;
+    loop {
+        match archive.emit(start, cap, &matches)? {
+            Selection::Empty => return Ok(1),
+            Selection::Blocked(_) => return Ok(3),
+            Selection::Complete => {
+                record_delivery();
+                return Ok(0);
             }
-            return Ok((3, false));
+            Selection::Partial(next) => {
+                record_delivery();
+                if !session || !await_request(&mut io::stdin().lock())? {
+                    return Ok(3);
+                }
+                start += next;
+            }
         }
-    };
-    let mut stdout = io::stdout().lock();
-    for line in remaining[..until]
-        .split_inclusive('\n')
-        .filter(|line| matches(line))
-    {
-        stdout
-            .write_all(line.as_bytes())
-            .map_err(|err| err.to_string())?;
     }
-    stdout.flush().map_err(|err| err.to_string())?;
-    drop(stdout);
-    if let Some(next) = next {
-        let continuation = format!("{CURSOR_PREFIX}{next}\n");
-        debug_assert_eq!(continuation.len(), continuation_bytes);
-        io::stderr()
-            .lock()
-            .write_all(continuation.as_bytes())
-            .map_err(|err| err.to_string())?;
-        Ok((3, true))
-    } else {
-        Ok((0, true))
+}
+
+struct Archive<'a> {
+    text: &'a str,
+    literals: &'a [&'a str],
+    width: OffsetWidth,
+    context: OnceCell<Sha256>,
+}
+
+impl Archive<'_> {
+    fn token(&self, offset: usize) -> String {
+        encode_cursor(
+            self.context
+                .get_or_init(|| cursor_context(self.text, self.literals)),
+            offset as u64,
+            self.width,
+        )
+    }
+
+    fn resume(&self, cursor: Cursor<'_>) -> Result<usize, String> {
+        let offset = cursor.offset;
+        if offset == 0
+            || offset >= self.text.len()
+            || self.text.as_bytes()[offset - 1] != b'\n'
+            || cursor.token.len() != self.width.token_bytes()
+            || self.token(offset) != cursor.token
+        {
+            return Err("recall cursor does not match this archive and literal set".into());
+        }
+        Ok(offset)
+    }
+
+    fn emit(
+        &self,
+        start: usize,
+        cap: usize,
+        matches: &impl Fn(&str) -> bool,
+    ) -> Result<Selection, String> {
+        let remaining = &self.text[start..];
+        let continuation_bytes = self.width.continuation_bytes();
+        let selection = select(remaining, cap, continuation_bytes, matches);
+        let until = match selection {
+            Selection::Empty => return Ok(selection),
+            Selection::Complete => remaining.len(),
+            Selection::Partial(next) => next,
+            Selection::Blocked(needed) => {
+                let hint = format!("--max-bytes {needed}\n");
+                if hint.len() <= cap {
+                    write_control(&hint)?;
+                }
+                return Ok(selection);
+            }
+        };
+        let mut stdout = io::stdout().lock();
+        for line in remaining[..until]
+            .split_inclusive('\n')
+            .filter(|line| matches(line))
+        {
+            stdout
+                .write_all(line.as_bytes())
+                .map_err(|err| err.to_string())?;
+        }
+        stdout.flush().map_err(|err| err.to_string())?;
+        drop(stdout);
+        if let Selection::Partial(next) = selection {
+            let token = self.token(start + next);
+            let continuation = format!("{CURSOR_PREFIX}{token}\n");
+            debug_assert_eq!(continuation.len(), continuation_bytes);
+            write_control(&continuation)?;
+        }
+        Ok(selection)
+    }
+}
+
+fn write_control(message: &str) -> Result<(), String> {
+    let mut stderr = io::stderr().lock();
+    stderr
+        .write_all(message.as_bytes())
+        .and_then(|()| stderr.flush())
+        .map_err(|err| err.to_string())
+}
+
+fn await_request(input: &mut impl Read) -> Result<bool, String> {
+    fn read_byte(input: &mut impl Read) -> io::Result<Option<u8>> {
+        let mut byte = [0];
+        loop {
+            match input.read(&mut byte) {
+                Ok(0) => return Ok(None),
+                Ok(_) => return Ok(Some(byte[0])),
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                Err(err) => return Err(err),
+            }
+        }
+    }
+
+    let mut request = || read_byte(input).map_err(|err| err.to_string());
+    match request()? {
+        None => Ok(false),
+        Some(b'\n') => Ok(true),
+        Some(b'\r') if request()? == Some(b'\n') => Ok(true),
+        _ => Err("expected a newline or EOF on --page-session stdin".into()),
     }
 }
 

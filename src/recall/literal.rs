@@ -24,11 +24,9 @@ pub(crate) fn run(
 
     let max_bytes = max_bytes.unwrap_or(DEFAULT_MAX_BYTES);
     if let Some(page) = page {
-        let (status, delivered) = super::page::run(text, &mut literals, max_bytes, page)?;
-        if delivered {
-            record_delivery(path);
-        }
-        return Ok(status);
+        return super::page::run(text, &mut literals, max_bytes, page, || {
+            record_delivery(path)
+        });
     }
     let mut budget = OutputBudget {
         remaining: max_bytes,

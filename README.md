@@ -64,7 +64,7 @@ For numbered `rg` results, try `ESUNA_SEARCH_RUNS=1 esuna rg -n pattern src`, `E
 | `esuna pytest` | Assertion details and file locations | Progress dots and section banners |
 | `esuna rg pattern src` | Search matches and failure lines | ANSI color and, for long lists, excess matches |
 
-Esuna shows original output if filtering could hide a failure or if the summary plus recall pointer would cost more. When output is shortened, retrieve it with `esuna recall <path>` using the path printed after `raw:`. Invalid UTF-8 or NUL in either stream passes both through unchanged without storage. `esuna query` preserves complete matching lines within its cap or reports when none fit. Repeat `--fixed-strings` in `esuna recall` to retrieve known literals from one archive. Add `--page` to start ordered paging, then continue with the returned `--cursor`.
+Esuna shows original output if filtering could hide a failure or if the summary plus recall pointer would cost more. When output is shortened, retrieve it with `esuna recall <path>` using the path printed after `raw:`. Invalid UTF-8 or NUL in either stream passes both through unchanged without storage. `esuna query` preserves complete matching lines within its cap or reports when none fit. Repeat `--fixed-strings` in `esuna recall` for known literals, then use `--page` and its returned `--cursor` to page through matches. `--page-session` keeps one validated archive snapshot in memory while you request each page.
 
 Archives redact common secret formats on a best-effort basis by default. Recovered text can differ if a secret was redacted. Read about [output recall and privacy](docs/REFERENCE.md#output-recall-and-privacy).
 

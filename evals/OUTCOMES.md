@@ -213,6 +213,37 @@ python3 -B evals/recall_pages.py \
 
 The command writes a JSON report to stdout.
 
+## Persistent page session
+
+Runtime `da6312c` adds an opt-in in-memory session for callers that can keep one Esuna process open while requesting bounded pages. The local probe used seven shuffled trials per arm on macOS arm64. The large synthetic log contains 30,000 lines and 5,681,632 decoded bytes. Its 275 matching rows total 50,308 bytes, so they span 13 responses at the 4,000-byte per-page cap. A separate 18,204-byte log with eight matches checks small-input behavior. The comparison includes gzip and plain archives with history disabled and enabled.
+
+| Archive and history | PR #14 independent | Current independent | Session | One 131,072-byte call |
+| --- | ---: | ---: | ---: | ---: |
+| Large gzip, off | 255.3 ms | 255.6 ms | **23.1 ms** | 13.5 ms |
+| Large gzip, on | 273.4 ms | 272.1 ms | **32.1 ms** | 16.1 ms |
+| Large plain, off | 174.0 ms | 173.5 ms | **16.7 ms** | 7.2 ms |
+| Large plain, on | 189.5 ms | 189.3 ms | **25.5 ms** | 9.6 ms |
+
+Values are median full-workflow times across seven trials. The session used one process and 12 newline requests for the 13 responses. Independent paging started 13 processes. The script requested each next page immediately. The PR #14 and current independent arms reproduced the same ordered output, cursor bytes, response sizes, and exit states. The session and independent arms emitted the same ordered rows. Each session cursor matched the same position and content as independent paging. Final statuses were observed from the process exit. The 131,072-byte call returned the same complete rows once without a cursor. The history-enabled probe started a fresh database for each workflow and checked delivered page records. On the 18 KB control, session and independent-page times were similar at about 2.4 to 2.7 ms without history and 4.9 to 5.0 ms with history.
+
+The 131,072-byte call recovered the same output faster than opening a session. Session mode is useful when a host needs the 4,000-byte page limit across many responses. Measurements cover local process and archive work on one macOS arm64 host. They do not measure remote hosts or model time. No live model calls or provider costs were included.
+
+Reproduce from the repository root after building the runtime and supplying a PR #14 binary.
+
+```sh
+cargo build --release --locked
+python3 -B evals/recall_session.py \
+  --baseline /path/to/esuna-abe9329 \
+  --candidate target/release/esuna \
+  --trials 7
+python3 -B evals/recall_session.py \
+  --baseline /path/to/esuna-abe9329 \
+  --candidate target/release/esuna \
+  --trials 7 --history
+```
+
+Each command writes one JSON report to stdout. The test suite verifies stream handling, cursor recovery, and exact comparison across the session and independent-page workflows.
+
 ## Importing a real host run
 
 The scorer consumes `plan.json`, `oracle.json`, and `records.json`. The synthetic `dataset(evidence="host")` in `test_outcome_eval.py` demonstrates the schema but is not host evidence. A real plan uses `schema`, `evidence: "host"`, `candidate`, `seed`, `arms`, `runtime` (`host`, `model`, `effort`, `display_limit`), `caches`, `blocks`, `max_retries`, and `tasks`. Each task has `id`, `workflow`, `kind`, and compared `arms`, plus a distinct `fixture_sha256`. `confirmatory` pins `min_tasks`, `min_blocks`, `oracle_sha256`, and `spend_cap_usd_micros`. The minimum design uses 20 distinct tasks and five blocks, but meeting those counts alone does not guarantee a pass. Keep workflows and cache strata separate. The oracle's `answers` maps task IDs to exact answer keys. Jest keys contain `suite`, `test`, `expected`, `received`, and `location`. Search keys contain `path`, `line`, and `text`.
