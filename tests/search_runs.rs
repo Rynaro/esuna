@@ -332,6 +332,46 @@ fn batched_recall_recovers_the_overfull_focus_union_without_the_source() {
     assert_eq!(recovered.status.code(), Some(0));
     assert_eq!(recovered.stdout, expected.as_bytes());
     assert!(recovered.stderr.is_empty());
+
+    let mut pages = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let mut recall = fixture.command();
+        recall.args([
+            "recall",
+            archive,
+            "--fixed-strings",
+            keys[0],
+            "--fixed-strings",
+            keys[1],
+            "--max-bytes",
+            "512",
+        ]);
+        if let Some(token) = cursor.as_deref() {
+            recall.args(["--cursor", token]);
+        } else {
+            recall.arg("--page");
+        }
+        let page = recall.output().unwrap();
+        assert!(!page.stdout.is_empty());
+        assert!(page.stdout.len() + page.stderr.len() <= 512);
+        pages.extend_from_slice(&page.stdout);
+        assert!(expected.as_bytes().starts_with(&pages));
+        if page.status.success() {
+            assert!(page.stderr.is_empty());
+            break;
+        }
+        assert_eq!(page.status.code(), Some(3));
+        let next = std::str::from_utf8(&page.stderr)
+            .unwrap()
+            .strip_prefix("--cursor ")
+            .and_then(|line| line.strip_suffix('\n'))
+            .unwrap();
+        assert_ne!(cursor.as_deref(), Some(next));
+        cursor = Some(next.to_owned());
+    }
+    assert!(cursor.is_some());
+    assert_eq!(pages, expected.as_bytes());
     assert_eq!(fs::read_to_string(dir.join("invoked")).unwrap(), "run\n");
 }
 

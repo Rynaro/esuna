@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use esuna::{prune, read_archive, store_with, RecallPolicy};
 use std::fs;
 use std::path::Path;
@@ -296,6 +297,310 @@ impl LiteralArchive {
             .output()
             .unwrap()
     }
+}
+
+fn next_cursor(output: &std::process::Output) -> &str {
+    assert_eq!(output.status.code(), Some(3));
+    std::str::from_utf8(&output.stderr)
+        .unwrap()
+        .strip_prefix("--cursor ")
+        .and_then(|value| value.strip_suffix('\n'))
+        .filter(|value| {
+            value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+        .expect("expected a shell-safe continuation cursor")
+}
+
+#[test]
+fn literal_pages_preserve_order_duplicates_and_line_endings() {
+    let duplicate = format!("job=π tag=shared {}\r\n", "a".repeat(25));
+    let tail = format!("last tag=shared\t{}", "b".repeat(26));
+    let archive = LiteralArchive::new(
+        format!("skip\n{duplicate}{duplicate}also skip\n{duplicate}{tail}").as_bytes(),
+    );
+    let mut received = Vec::new();
+    let mut cursor = None;
+    let mut pages = 0;
+    loop {
+        let mut args = vec![
+            "abcdefab",
+            "--max-bytes",
+            "110",
+            "--fixed-strings",
+            "job=π",
+            "--fixed-strings",
+            "tag=shared",
+        ];
+        if let Some(token) = cursor.as_deref() {
+            args.extend(["--cursor", token, "--fixed-strings", "job=π"]);
+            args.swap(4, 6);
+        } else {
+            args.push("--page");
+        }
+        let output = archive.recall(&args);
+        pages += 1;
+        assert!(pages <= 4, "cursor must progress");
+        assert!(!output.stdout.is_empty());
+        assert!(output.stdout.len() + output.stderr.len() <= 110);
+        received.extend_from_slice(&output.stdout);
+        if output.status.success() {
+            assert!(output.stderr.is_empty());
+            break;
+        }
+        let token = next_cursor(&output);
+        assert_ne!(cursor.as_deref(), Some(token));
+        cursor = Some(token.to_owned());
+    }
+    assert_eq!(pages, 3);
+    assert_eq!(
+        received,
+        format!("{}{tail}", duplicate.repeat(3)).as_bytes()
+    );
+}
+
+#[test]
+fn literal_page_uses_the_full_cap_when_every_match_fits() {
+    let contents = "hit π\r\nlong unmatched line\nhit";
+    let archive = LiteralArchive::new(contents.as_bytes());
+    let expected = "hit π\r\nhit";
+    for (term, cap, status, expected) in [
+        ("hit", expected.len(), 0, expected.as_bytes()),
+        ("missing", 0, 1, &b""[..]),
+        ("hit", 0, 3, &b""[..]),
+    ] {
+        let output = archive.recall(&[
+            "abcdefab",
+            "--page",
+            "--fixed-strings",
+            term,
+            "--max-bytes",
+            &cap.to_string(),
+        ]);
+        assert_eq!(output.status.code(), Some(status));
+        assert_eq!(output.stdout, expected);
+        assert!(output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn literal_page_fits_two_109_byte_rows_and_its_cursor() {
+    let line = format!("hit {}\n", "x".repeat(104));
+    let archive = LiteralArchive::new(line.repeat(3).as_bytes());
+    let first = archive.recall(&[
+        "abcdefab",
+        "--page",
+        "--fixed-strings",
+        "hit",
+        "--max-bytes",
+        "256",
+    ]);
+    assert_eq!(first.stdout, line.repeat(2).as_bytes());
+    assert_eq!(first.stdout.len() + first.stderr.len(), 256);
+    let token = next_cursor(&first);
+    assert_eq!(token.len(), 28);
+    let last = archive.recall(&[
+        "abcdefab",
+        "--cursor",
+        token,
+        "--fixed-strings",
+        "hit",
+        "--max-bytes",
+        "256",
+    ]);
+    assert_eq!(last.status.code(), Some(0));
+    assert_eq!(last.stdout, line.as_bytes());
+    assert!(last.stderr.is_empty());
+}
+
+#[test]
+fn literal_page_retries_an_oversized_match_at_the_same_cursor() {
+    let first = b"hit first\n";
+    let long = format!("hit {}\r\n", "x".repeat(280));
+    let last = "hit last";
+    let archive = LiteralArchive::new(format!("hit first\n{long}{last}").as_bytes());
+    let initial = archive.recall(&[
+        "abcdefab",
+        "--page",
+        "--fixed-strings",
+        "hit",
+        "--max-bytes",
+        "128",
+    ]);
+    assert_eq!(initial.stdout, first);
+    let token = next_cursor(&initial);
+    let retry = |cap: &str| {
+        archive.recall(&[
+            "abcdefab",
+            "--cursor",
+            token,
+            "--fixed-strings",
+            "hit",
+            "--max-bytes",
+            cap,
+        ])
+    };
+    let blocked = retry("128");
+    assert_eq!(blocked.status.code(), Some(3));
+    assert!(blocked.stdout.is_empty());
+    let needed = std::str::from_utf8(&blocked.stderr)
+        .unwrap()
+        .strip_prefix("--max-bytes ")
+        .unwrap()
+        .trim_end();
+    let final_page = retry(needed);
+    assert_eq!(final_page.status.code(), Some(0));
+    assert_eq!(final_page.stdout, format!("{long}{last}").as_bytes());
+    assert!(final_page.stderr.is_empty());
+}
+
+#[test]
+fn literal_cursor_binds_decoded_bytes_and_literals() {
+    let contents = format!(
+        "match {}\r\nignored\nmatch {}\nmatch EOF",
+        "a".repeat(50),
+        "b".repeat(140)
+    );
+    let archive = LiteralArchive::new(contents.as_bytes());
+    let source = archive.root.path().join("abcdefabcdefabcd.raw");
+    let source = source.to_str().unwrap();
+    let first = archive.recall(&[
+        source,
+        "--page",
+        "--fixed-strings",
+        "match",
+        "--max-bytes",
+        "128",
+    ]);
+    let token = next_cursor(&first);
+    for (supplied, term) in [("invalid", "match"), (token, "match EOF")] {
+        let wrong = archive.recall(&[source, "--cursor", supplied, "--fixed-strings", term]);
+        assert_eq!(wrong.status.code(), Some(1));
+        assert!(wrong.stdout.is_empty() && !wrong.stderr.is_empty());
+    }
+    let decoded = URL_SAFE_NO_PAD.decode(token).unwrap();
+    let boundary = contents.find("ignored\n").unwrap() as u32;
+    for mutate in [1, boundary] {
+        let mut raw = decoded.clone();
+        raw[1..5].copy_from_slice(&mutate.to_be_bytes());
+        let forged = URL_SAFE_NO_PAD.encode(raw);
+        let bad_offset = archive.recall(&[source, "--cursor", &forged, "--fixed-strings", "match"]);
+        assert_eq!(bad_offset.status.code(), Some(1));
+        assert!(bad_offset.stdout.is_empty() && !bad_offset.stderr.is_empty());
+    }
+    fs::write(source, contents.replace("ignored", "changed")).unwrap();
+    let stale = archive.recall(&[source, "--cursor", token, "--fixed-strings", "match"]);
+    assert_eq!(stale.status.code(), Some(1));
+    assert!(stale.stdout.is_empty() && !stale.stderr.is_empty());
+
+    use std::io::Write;
+    let gzip = archive.root.path().join("copy.raw.gz");
+    let mut zip =
+        flate2::write::GzEncoder::new(fs::File::create(&gzip).unwrap(), Default::default());
+    zip.write_all(contents.as_bytes()).unwrap();
+    zip.finish().unwrap();
+    let resumed = archive.recall(&[
+        gzip.to_str().unwrap(),
+        "--cursor",
+        token,
+        "--fixed-strings",
+        "match",
+    ]);
+    assert_eq!(resumed.status.code(), Some(0));
+    let expected = contents.split_once("ignored\n").unwrap().1;
+    assert_eq!(resumed.stdout, expected.as_bytes());
+    assert!(resumed.stderr.is_empty());
+}
+
+#[test]
+fn literal_page_rejects_other_modes_before_pruning() {
+    let archive = LiteralArchive::new(b"hit\n");
+    let path = archive.root.path().join("abcdefabcdefabcd.raw");
+    age(&path, 20);
+    for args in [
+        &["abcdefab", "--page"][..],
+        &["abcdefab", "--fixed-strings", "hit", "--page", "--page"],
+        &["abcdefab", "--fixed-strings", "hit", "--cursor"],
+        &[
+            "abcdefab",
+            "--fixed-strings",
+            "hit",
+            "--cursor",
+            "bad",
+            "--page",
+        ],
+        &["abcdefab", "--fixed-strings", "hit", "--page", "--prune"],
+        &[
+            "abcdefab",
+            "--fixed-strings",
+            "hit",
+            "--page",
+            "--lines",
+            "1:1",
+        ],
+        &["--list", "--fixed-strings", "hit", "--page"],
+        &["--list", "--json", "--fixed-strings", "hit", "--page"],
+    ] {
+        let output = archive.recall(args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(output.stdout.is_empty() && !output.stderr.is_empty());
+        assert!(path.is_file());
+    }
+}
+
+#[test]
+fn literal_page_validates_text_and_records_each_delivered_page() {
+    for invalid in [&b"hit\n\0"[..], &b"hit\n\xff"[..]] {
+        let archive = LiteralArchive::new(invalid);
+        let output = archive.recall(&["abcdefab", "--page", "--fixed-strings", "hit"]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty() && !output.stderr.is_empty());
+    }
+    let contents = format!("hit {}\nhit {}\n", "a".repeat(55), "b".repeat(70));
+    let archive = LiteralArchive::new(contents.as_bytes());
+    let initial = archive.recall_with_history(
+        "1",
+        &[
+            "abcdefab",
+            "--page",
+            "--fixed-strings",
+            "hit",
+            "--max-bytes",
+            "128",
+        ],
+    );
+    let cursor = next_cursor(&initial);
+    let blocked = archive.recall_with_history(
+        "1",
+        &[
+            "abcdefab",
+            "--cursor",
+            cursor,
+            "--fixed-strings",
+            "hit",
+            "--max-bytes",
+            "0",
+        ],
+    );
+    assert_eq!(blocked.status.code(), Some(3));
+    assert!(blocked.stdout.is_empty() && blocked.stderr.is_empty());
+    let final_page = archive.recall_with_history(
+        "1",
+        &["abcdefab", "--cursor", cursor, "--fixed-strings", "hit"],
+    );
+    assert_eq!(final_page.status.code(), Some(0));
+    assert_eq!(
+        [initial.stdout, final_page.stdout].concat(),
+        contents.as_bytes()
+    );
+    let db = rusqlite::Connection::open(archive.root.path().join("data/esuna.db")).unwrap();
+    let (count, via): (usize, String) = db
+        .query_row("SELECT COUNT(*), MIN(via) FROM recalls", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    assert_eq!((count, via.as_str()), (2, "lines"));
 }
 
 #[test]

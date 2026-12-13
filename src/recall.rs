@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 pub(crate) mod literal;
+pub(crate) mod page;
 
 const PRUNE_INTERVAL: Duration = Duration::from_secs(10 * 60);
 

@@ -10,6 +10,7 @@ pub(crate) fn run(
     bytes: &[u8],
     mut literals: Vec<&str>,
     max_bytes: Option<usize>,
+    page: Option<super::page::Request<'_>>,
 ) -> Result<i32, String> {
     let text =
         std::str::from_utf8(bytes).map_err(|_| "literal recall requires a UTF-8 text archive")?;
@@ -22,6 +23,13 @@ pub(crate) fn run(
     }
 
     let max_bytes = max_bytes.unwrap_or(DEFAULT_MAX_BYTES);
+    if let Some(page) = page {
+        let (status, delivered) = super::page::run(text, &mut literals, max_bytes, page)?;
+        if delivered {
+            record_delivery(path);
+        }
+        return Ok(status);
+    }
     let mut budget = OutputBudget {
         remaining: max_bytes,
         first_omitted: None,
@@ -62,9 +70,7 @@ pub(crate) fn run(
     }
     let delivered = budget.remaining < max_bytes;
     if delivered {
-        if let Some(hash) = super::archive_hash(path) {
-            crate::history::record_recall(&hash, "lines");
-        }
+        record_delivery(path);
     }
     Ok(if budget.first_omitted.is_some() {
         3
@@ -73,6 +79,12 @@ pub(crate) fn run(
     } else {
         1
     })
+}
+
+fn record_delivery(path: &Path) {
+    if let Some(hash) = super::archive_hash(path) {
+        crate::history::record_recall(&hash, "lines");
+    }
 }
 
 struct OutputBudget {
