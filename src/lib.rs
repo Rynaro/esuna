@@ -158,7 +158,7 @@ fn cmd_rewrite(args: &[String]) -> i32 {
     }
 }
 
-const RECALL_SLICE_USAGE: &str = "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE | --fixed-strings LITERAL [--fixed-strings LITERAL ...] [--max-bytes N]]";
+const RECALL_SLICE_USAGE: &str = "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE | --fixed-strings LITERAL [--fixed-strings LITERAL ...] [--max-bytes N] [--page | --cursor TOKEN]]";
 
 fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let mut list = false;
@@ -168,6 +168,7 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let mut slice: Option<RecallSlice> = None;
     let mut literals = Vec::new();
     let mut max_bytes = None;
+    let mut page = None;
     let mut index = 0usize;
     while index < args.len() {
         let arg = &args[index];
@@ -214,6 +215,18 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
                 let value = args.get(index).ok_or("usage: --max-bytes N")?;
                 max_bytes = Some(parse_count("--max-bytes", value)?);
             }
+            "--page" | "--cursor" => {
+                if page.is_some() {
+                    return Err("use --page or --cursor once per recall".into());
+                }
+                page = Some(if arg == "--page" {
+                    recall::page::Request::First
+                } else {
+                    index += 1;
+                    let token = args.get(index).ok_or("usage: --cursor TOKEN")?;
+                    recall::page::Request::Resume(recall::page::Cursor::parse(token)?)
+                });
+            }
             other if other.starts_with('-') => return Err(format!("unknown flag {other}")),
             other => {
                 if id.is_some() {
@@ -228,6 +241,11 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
         return Err("usage: esuna recall --list [--json]".into());
     }
     let has_literals = !literals.is_empty();
+    if page.is_some() && (!has_literals || list || json || do_prune || slice.is_some()) {
+        return Err(
+            "--page and --cursor require --fixed-strings without any other recall mode".into(),
+        );
+    }
     if (list && (slice.is_some() || has_literals)) || (slice.is_some() && has_literals) {
         return Err(RECALL_SLICE_USAGE.into());
     }
@@ -249,7 +267,7 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let path = resolve(&dir, id)?;
     let bytes = read_archive(&path)?;
     if has_literals {
-        return recall::literal::run(&path, &bytes, literals, max_bytes);
+        return recall::literal::run(&path, &bytes, literals, max_bytes, page);
     }
     let mut stdout = std::io::stdout().lock();
     use std::io::Write;
@@ -506,6 +524,8 @@ esuna {version} — filter agent command output
                                  --fixed-strings LITERAL
                                                    print whole matching lines (repeatable)
                                  --max-bytes N     limit literal lookup output (default 4000)
+                                 --page            start ordered literal recovery
+                                 --cursor TOKEN    continue ordered literal recovery
   esuna query <hash|prefix> <terms...>
                                  search an overflow index
                                  --limit 5 --context 2 --max-bytes 4000
