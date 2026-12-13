@@ -18,6 +18,10 @@ pub struct Config {
     pub collapse: CollapseMode,
 }
 
+pub(crate) fn disabled() -> bool {
+    matches!(std::env::var("ESUNA_DISABLED").as_deref(), Ok("1" | "true"))
+}
+
 #[derive(Deserialize)]
 struct FileConfig {
     #[serde(default)]

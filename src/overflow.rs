@@ -2,7 +2,8 @@
 //! database leaves the archive readable and omits the query hint.
 
 use rusqlite::{params, Connection};
-use std::collections::BTreeMap;
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -30,6 +31,8 @@ pub struct QueryArgs {
 pub struct QuerySuccess {
     pub hash: String,
     pub stdout: String,
+    pub stderr: String,
+    pub exit: i32,
 }
 
 struct RawLine {
@@ -48,8 +51,18 @@ struct Hit {
     line_end: i64,
     text: String,
     score: f64,
+    focus: Vec<LineRange>,
+    indexed: Option<(i64, Vec<Fts>)>,
 }
 
+type LineRange = (i64, i64);
+
+// Distinct markers retain the offsets returned by SQLite. They are extended
+// as needed so a chunk cannot contain the exact delimiters.
+const HIGHLIGHT_START: &str = "\u{1e}esuna-start\u{1e}";
+const HIGHLIGHT_END: &str = "\u{1e}esuna-end\u{1e}";
+
+#[derive(Clone, Copy)]
 enum Fts {
     Porter,
     Trigram,
@@ -113,10 +126,17 @@ pub(crate) fn query(args: &QueryArgs) -> Result<QuerySuccess, String> {
     prepare(&conn)?;
     with_lock(|| {
         let hash = resolve(&conn, &args.id)?;
-        let hits = search(&conn, &hash, args)?;
+        let regex = query_regex(args)?;
+        let hits = search(&conn, &hash, args, regex.as_ref())?;
         let archive = load_archive(&hash);
-        let stdout = render(&hash, &hits, archive.as_deref(), args);
-        Ok(QuerySuccess { hash, stdout })
+        Ok(render(
+            &conn,
+            hash,
+            &hits,
+            archive.as_deref(),
+            args,
+            regex.as_ref(),
+        ))
     })
 }
 
@@ -446,15 +466,23 @@ fn resolve(conn: &Connection, id: &str) -> Result<String, String> {
     }
 }
 
-fn search(conn: &Connection, hash: &str, args: &QueryArgs) -> Result<Vec<Hit>, String> {
-    if args.regex {
-        return search_regex(conn, hash, &args.terms.join(" "));
+fn query_regex(args: &QueryArgs) -> Result<Option<regex::Regex>, String> {
+    args.regex
+        .then(|| regex::Regex::new(&args.terms.join(" ")))
+        .transpose()
+        .map_err(|err| format!("invalid regex: {err}"))
+}
+
+fn search(
+    conn: &Connection,
+    hash: &str,
+    args: &QueryArgs,
+    regex: Option<&regex::Regex>,
+) -> Result<Vec<Hit>, String> {
+    if let Some(regex) = regex {
+        return scan_chunks(conn, hash, |_, text| regex.is_match(text).then(Vec::new));
     }
-    let match_query = if args.fts {
-        args.terms.join(" ")
-    } else {
-        quote_terms(&args.terms)
-    };
+    let match_query = match_query(args);
     if match_query.trim().is_empty() {
         return Ok(Vec::new());
     }
@@ -467,6 +495,14 @@ fn search(conn: &Connection, hash: &str, args: &QueryArgs) -> Result<Vec<Hit>, S
         (Err(_), Ok(right)) => fuse(conn, Vec::new(), right),
         (Err(err), Err(_)) if args.fts => Err(err),
         (Err(_), Err(_)) => literal_scan(conn, hash, &args.terms),
+    }
+}
+
+fn match_query(args: &QueryArgs) -> String {
+    if args.fts {
+        args.terms.join(" ")
+    } else {
+        quote_terms(&args.terms)
     }
 }
 
@@ -507,17 +543,19 @@ fn ranked(
 }
 
 fn fuse(conn: &Connection, porter: Vec<i64>, tri: Vec<i64>) -> Result<Vec<Hit>, String> {
-    let mut scores: BTreeMap<i64, f64> = BTreeMap::new();
-    add_ranks(&mut scores, &porter);
-    add_ranks(&mut scores, &tri);
+    let mut scores = BTreeMap::new();
+    add_ranks(&mut scores, Fts::Porter, porter);
+    add_ranks(&mut scores, Fts::Trigram, tri);
     let mut hits = Vec::new();
-    for (id, score) in scores {
+    for (id, (score, focus)) in scores {
         let (line_start, line_end, text) = load_chunk(conn, id)?;
         hits.push(Hit {
             line_start,
             line_end,
             text,
             score,
+            focus: Vec::new(),
+            indexed: Some((id, focus)),
         });
     }
     hits.sort_by(|left, right| {
@@ -532,10 +570,12 @@ fn fuse(conn: &Connection, porter: Vec<i64>, tri: Vec<i64>) -> Result<Vec<Hit>, 
     Ok(hits)
 }
 
-fn add_ranks(scores: &mut BTreeMap<i64, f64>, ids: &[i64]) {
-    for (index, id) in ids.iter().enumerate() {
+fn add_ranks(scores: &mut BTreeMap<i64, (f64, Vec<Fts>)>, tokenizer: Fts, ranked: Vec<i64>) {
+    for (index, id) in ranked.into_iter().enumerate() {
         let rank = (index + 1) as f64;
-        *scores.entry(*id).or_insert(0.0) += 1.0 / (RRF_K + rank);
+        let (score, focus) = scores.entry(id).or_default();
+        *score += 1.0 / (RRF_K + rank);
+        focus.push(tokenizer);
     }
 }
 
@@ -549,40 +589,32 @@ fn load_chunk(conn: &Connection, id: i64) -> Result<(i64, i64, String), String> 
 }
 
 fn literal_scan(conn: &Connection, hash: &str, terms: &[String]) -> Result<Vec<Hit>, String> {
-    let mut stmt = conn
-        .prepare("SELECT line_start, line_end, text FROM chunks WHERE hash = ?1 ORDER BY seq")
-        .map_err(|err| err.to_string())?;
-    let rows = stmt
-        .query_map(params![hash], |row| {
-            Ok(Hit {
-                line_start: row.get(0)?,
-                line_end: row.get(1)?,
-                text: row.get(2)?,
-                score: 1.0,
-            })
-        })
-        .map_err(|err| err.to_string())?;
-    let mut hits = Vec::new();
-    for row in rows {
-        let hit = row.map_err(|err| err.to_string())?;
-        if contains_all(&hit.text, terms) {
-            hits.push(hit);
-        }
-    }
-    dedup(&mut hits);
-    Ok(hits)
-}
-
-fn contains_all(text: &str, terms: &[String]) -> bool {
-    let lower = text.to_lowercase();
-    terms
+    let patterns: Vec<_> = terms
         .iter()
         .filter(|term| !term.is_empty())
-        .all(|term| lower.contains(&term.to_lowercase()))
+        .map(|term| {
+            regex::RegexBuilder::new(&regex::escape(term))
+                .case_insensitive(true)
+                .build()
+        })
+        .collect::<Result<_, _>>()
+        .map_err(|err| err.to_string())?;
+    scan_chunks(conn, hash, |start, text| {
+        let mut matches = Vec::new();
+        for (group, pattern) in patterns.iter().enumerate() {
+            let mut found = pattern.find_iter(text).peekable();
+            found.peek()?;
+            matches.extend(found.map(|m| (m.start(), m.end(), group)));
+        }
+        Some(focus_ranges(start, text, matches, patterns.len()))
+    })
 }
 
-fn search_regex(conn: &Connection, hash: &str, pattern: &str) -> Result<Vec<Hit>, String> {
-    let re = regex::Regex::new(pattern).map_err(|err| format!("invalid regex: {err}"))?;
+fn scan_chunks(
+    conn: &Connection,
+    hash: &str,
+    focus: impl Fn(i64, &str) -> Option<Vec<LineRange>>,
+) -> Result<Vec<Hit>, String> {
     let mut stmt = conn
         .prepare("SELECT line_start, line_end, text FROM chunks WHERE hash = ?1 ORDER BY seq")
         .map_err(|err| err.to_string())?;
@@ -593,18 +625,115 @@ fn search_regex(conn: &Connection, hash: &str, pattern: &str) -> Result<Vec<Hit>
                 line_end: row.get(1)?,
                 text: row.get(2)?,
                 score: 1.0,
+                focus: Vec::new(),
+                indexed: None,
             })
         })
         .map_err(|err| err.to_string())?;
     let mut hits = Vec::new();
     for row in rows {
-        let hit = row.map_err(|err| err.to_string())?;
-        if re.is_match(&hit.text) {
+        let mut hit = row.map_err(|err| err.to_string())?;
+        if let Some(ranges) = focus(hit.line_start, &hit.text) {
+            hit.focus = ranges;
             hits.push(hit);
         }
     }
     dedup(&mut hits);
     Ok(hits)
+}
+
+fn fts_anchors(
+    start: i64,
+    text: &str,
+    highlighted: &str,
+    open: &str,
+    close: &str,
+) -> Vec<LineRange> {
+    let mut spans = Vec::new();
+    let mut offset = 0;
+    let mut rest = highlighted;
+    while let Some((prefix, marked)) = rest.split_once(open) {
+        let Some((matched, suffix)) = marked.split_once(close) else {
+            return Vec::new();
+        };
+        offset += prefix.len();
+        if text.get(offset..offset + matched.len()) != Some(matched) {
+            return Vec::new();
+        }
+        spans.push((offset, offset + matched.len(), 0));
+        offset += matched.len();
+        rest = suffix;
+    }
+    focus_ranges(start, text, spans, 1)
+}
+
+fn regex_ranges<'a>(hit: &'a Hit, regex: &'a regex::Regex) -> impl Iterator<Item = LineRange> + 'a {
+    let breaks: Vec<_> = hit
+        .text
+        .match_indices('\n')
+        .map(|(start, _)| start)
+        .collect();
+    let mut offset = 0;
+    std::iter::from_fn(move || {
+        if offset > hit.text.len() {
+            return None;
+        }
+        let matched = regex.find_at(&hit.text, offset)?;
+        let first = breaks.partition_point(|&start| start < matched.start());
+        let last_offset = matched.end().saturating_sub(1).max(matched.start());
+        let last = breaks.partition_point(|&start| start < last_offset);
+        offset = breaks.get(first).map_or(hit.text.len() + 1, |end| end + 1);
+        Some((
+            hit.line_start + as_i64(first),
+            hit.line_start + as_i64(last),
+        ))
+    })
+}
+
+// Keep complete lines around matches. An adjacent run of spans can supply
+// evidence for multiple terms that matched on different lines in one chunk.
+fn focus_ranges(
+    base: i64,
+    text: &str,
+    mut spans: Vec<(usize, usize, usize)>,
+    groups: usize,
+) -> Vec<LineRange> {
+    if spans.is_empty() {
+        return Vec::new();
+    }
+    let breaks: Vec<_> = text.match_indices('\n').map(|(start, _)| start).collect();
+    let line = |offset| base + as_i64(breaks.partition_point(|&start| start < offset));
+    spans.sort_unstable();
+    let mut counts = vec![0; groups];
+    let mut remaining = groups;
+    let mut left = 0;
+    let mut ends = VecDeque::<(usize, usize)>::new();
+    let mut ranges = Vec::new();
+    for (right, &(start, end, group)) in spans.iter().enumerate() {
+        let end = end.saturating_sub(1).max(start);
+        while ends.back().is_some_and(|&(_, previous)| previous <= end) {
+            ends.pop_back();
+        }
+        ends.push_back((right, end));
+        if counts[group] == 0 {
+            remaining -= 1;
+        }
+        counts[group] += 1;
+        if remaining != 0 {
+            continue;
+        }
+        while counts[spans[left].2] > 1 {
+            counts[spans[left].2] -= 1;
+            left += 1;
+        }
+        while ends.front().is_some_and(|&(index, _)| index < left) {
+            ends.pop_front();
+        }
+        let end = ends.front().expect("the current window is nonempty").1;
+        ranges.push((line(spans[left].0), line(end)));
+    }
+    ranges.dedup();
+    ranges
 }
 
 fn dedup(hits: &mut Vec<Hit>) {
@@ -648,62 +777,231 @@ fn load_archive(hash: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-fn render(hash: &str, hits: &[Hit], archive: Option<&str>, args: &QueryArgs) -> String {
-    if hits.is_empty() {
-        return "no matches\n".to_string();
-    }
-    if args.limit == 0 {
-        let note = format!("\u{2026} [{} more hits; raise --limit]\n", hits.len());
-        return fit_str(&note, args.max_bytes);
-    }
-    let total = hits.len();
-    let capped = total.min(args.limit);
-    let mut chosen = 0usize;
-    for count in 1..=capped {
-        let body = render_mode(hash, &hits[..count], archive, args, total - count);
-        if body.len() <= args.max_bytes {
-            chosen = count;
-        } else {
-            break;
-        }
-    }
-    if chosen == 0 {
-        return truncate_first(hash, &hits[0], archive, args, total.saturating_sub(1));
-    }
-    render_mode(hash, &hits[..chosen], archive, args, total - chosen)
-}
-
-fn render_mode(
-    hash: &str,
+fn render(
+    conn: &Connection,
+    hash: String,
     hits: &[Hit],
     archive: Option<&str>,
     args: &QueryArgs,
-    omitted: usize,
-) -> String {
-    if args.json {
-        render_json(hash, hits, archive, args.context, omitted)
-    } else {
-        render_text(hits, archive, args.context, omitted)
+    regex: Option<&regex::Regex>,
+) -> QuerySuccess {
+    let lines: Vec<_> = archive.into_iter().flat_map(str::lines).collect();
+    let preview = MatchPreview {
+        conn,
+        regex,
+        connection: OnceCell::new(),
+        query: match_query(args),
+        single_phrase: args.terms.iter().filter(|term| !term.is_empty()).count() == 1
+            && (!args.fts
+                || args
+                    .terms
+                    .iter()
+                    .all(|term| term.chars().all(|ch| ch.is_alphanumeric() || ch == '_'))),
+    };
+    let mut shown = Vec::new();
+    for hit in hits {
+        if shown.len() == args.limit {
+            break;
+        }
+        if let Some(excerpt) = fit_hit(&hash, &shown, hit, &lines, hits.len(), args, &preview) {
+            shown.push(excerpt);
+        }
+    }
+    if !hits.is_empty() && shown.is_empty() && args.limit > 0 {
+        return omitted_preview(hash, &hits[0], args, !lines.is_empty(), &preview);
+    }
+
+    let stdout = render_mode(&hash, &shown, hits.len() - shown.len(), args);
+    if stdout.len() > args.max_bytes {
+        return capped_error(hash, "query status exceeds --max-bytes\n", args.max_bytes);
+    }
+    QuerySuccess {
+        hash,
+        stdout,
+        stderr: String::new(),
+        exit: 0,
     }
 }
 
-fn render_text(hits: &[Hit], archive: Option<&str>, context: usize, omitted: usize) -> String {
-    let mut blocks = Vec::new();
-    for hit in hits {
-        let body = excerpt(archive, hit, context);
-        blocks.push(format!("{}\n{body}", header(hit)));
+fn fit_hit(
+    hash: &str,
+    shown: &[JsonHit],
+    hit: &Hit,
+    lines: &[&str],
+    total: usize,
+    args: &QueryArgs,
+    preview: &MatchPreview<'_>,
+) -> Option<JsonHit> {
+    let mut ranges = hit.focus.clone();
+    ranges.sort_unstable_by_key(|&(start, end)| (end - start, start));
+    ranges.dedup();
+    let omitted = total - shown.len() - 1;
+    let make = |range, context| excerpt(lines, hit, range, context);
+    let fits = |candidate: &JsonHit| {
+        let hits = shown.iter().chain(std::iter::once(candidate));
+        render_mode(hash, hits, omitted, args).len() <= args.max_bytes
+    };
+
+    let with_context = |range| {
+        let context = args.context.min(args.max_bytes);
+        let with_context = make(range, context);
+        if fits(&with_context) {
+            return Some(with_context);
+        }
+        let without_context = make(range, 0);
+        if fits(&without_context) {
+            // Both output formats grow monotonically as context is added.
+            let mut best = without_context;
+            let mut low = 0;
+            let mut high = context;
+            while high - low > 1 {
+                let context = low + (high - low) / 2;
+                let next = make(range, context);
+                if fits(&next) {
+                    low = context;
+                    best = next;
+                } else {
+                    high = context;
+                }
+            }
+            return Some(best);
+        }
+        None
+    };
+
+    // Keep full chunks when they fit. Otherwise keep whole matching lines and
+    // spend any remaining budget on the requested context.
+    if let Some(full) = with_context((hit.line_start, hit.line_end)) {
+        return Some(full);
     }
-    if omitted > 0 {
-        blocks.push(format!("\u{2026} [{omitted} more hits; raise --limit]"));
+    if let Some(regex) = preview.regex {
+        return regex_ranges(hit, regex).find_map(with_context);
     }
-    finish(blocks.join("\n"))
+    ranges.into_iter().find_map(with_context).or_else(|| {
+        let (id, tokenizers) = hit.indexed.as_ref()?;
+        tokenizers.iter().find_map(|&tokenizer| {
+            let anchors = preview.anchors(hit, *id, tokenizer)?;
+            preview
+                .matching_range(tokenizer, &anchors, |range| make(range, 0), fits)
+                .and_then(with_context)
+        })
+    })
+}
+
+struct MatchPreview<'a> {
+    conn: &'a Connection,
+    regex: Option<&'a regex::Regex>,
+    connection: OnceCell<Option<Connection>>,
+    query: String,
+    single_phrase: bool,
+}
+
+impl MatchPreview<'_> {
+    fn anchors(&self, hit: &Hit, id: i64, tokenizer: Fts) -> Option<Vec<LineRange>> {
+        let sql = match tokenizer {
+            Fts::Porter => {
+                "SELECT highlight(chunks_porter, 0, ?3, ?4)
+                            FROM chunks_porter WHERE rowid = ?1 AND chunks_porter MATCH ?2"
+            }
+            Fts::Trigram => {
+                "SELECT highlight(chunks_tri, 0, ?3, ?4)
+                             FROM chunks_tri WHERE rowid = ?1 AND chunks_tri MATCH ?2"
+            }
+        };
+        // Grow the delimiters if this archive already contains their literal
+        // bytes, so untrusted output cannot manufacture a highlighted span.
+        let make_marker = |prefix: &str| {
+            let mut marker = prefix.to_owned();
+            while hit.text.contains(&marker) {
+                marker.push('\u{1e}');
+            }
+            marker
+        };
+        let open = make_marker(HIGHLIGHT_START);
+        let close = make_marker(HIGHLIGHT_END);
+        let highlighted: String = self
+            .conn
+            .prepare_cached(sql)
+            .ok()?
+            .query_row(params![id, self.query, open, close], |row| row.get(0))
+            .ok()?;
+        Some(fts_anchors(
+            hit.line_start,
+            &hit.text,
+            &highlighted,
+            &open,
+            &close,
+        ))
+    }
+
+    fn matching_range(
+        &self,
+        tokenizer: Fts,
+        anchors: &[LineRange],
+        make: impl Fn(LineRange) -> JsonHit,
+        fits: impl Fn(&JsonHit) -> bool,
+    ) -> Option<LineRange> {
+        for (index, &range) in anchors.iter().enumerate() {
+            let first = make(range);
+            if !fits(&first) {
+                continue;
+            }
+            if self.single_phrase || self.matches(tokenizer, &first.text) {
+                return Some(range);
+            }
+
+            // FTS expressions can combine phrases on multiple lines. Check
+            // the original expression on the largest fitting run of anchors.
+            // Each checked excerpt is bounded by the requested output cap.
+            let neighbors = &anchors[index + 1..];
+            let available = neighbors.partition_point(|&(_, end)| fits(&make((range.0, end))));
+            if available > 0 {
+                let combined = (range.0, neighbors[available - 1].1);
+                if self.matches(tokenizer, &make(combined).text) {
+                    return Some(combined);
+                }
+            }
+        }
+        None
+    }
+
+    fn matches(&self, tokenizer: Fts, text: &str) -> bool {
+        let Some(conn) = self.connection.get_or_init(|| {
+            let conn = Connection::open_in_memory().ok()?;
+            conn.execute_batch(
+                "CREATE VIRTUAL TABLE porter USING fts5(text, tokenize='porter unicode61');
+                 CREATE VIRTUAL TABLE tri USING fts5(text, tokenize='trigram');",
+            )
+            .ok()?;
+            Some(conn)
+        }) else {
+            return false;
+        };
+        let (insert, search) = match tokenizer {
+            Fts::Porter => (
+                "INSERT OR REPLACE INTO porter(rowid, text) VALUES (1, ?1)",
+                "SELECT 1 FROM porter WHERE porter MATCH ?1",
+            ),
+            Fts::Trigram => (
+                "INSERT OR REPLACE INTO tri(rowid, text) VALUES (1, ?1)",
+                "SELECT 1 FROM tri WHERE tri MATCH ?1",
+            ),
+        };
+        conn.prepare_cached(insert)
+            .and_then(|mut sql| sql.execute([text]))
+            .and_then(|_| {
+                conn.prepare_cached(search)?
+                    .query_row([&self.query], |_| Ok(()))
+            })
+            .is_ok()
+    }
 }
 
 #[derive(serde::Serialize)]
 struct JsonOut<'a> {
     hash: &'a str,
     omitted: usize,
-    hits: Vec<JsonHit>,
+    hits: Vec<&'a JsonHit>,
 }
 
 #[derive(serde::Serialize)]
@@ -714,133 +1012,121 @@ struct JsonHit {
     text: String,
 }
 
-fn render_json(
-    hash: &str,
-    hits: &[Hit],
-    archive: Option<&str>,
-    context: usize,
+fn render_mode<'a>(
+    hash: &'a str,
+    hits: impl IntoIterator<Item = &'a JsonHit>,
     omitted: usize,
-) -> String {
-    let body = JsonOut {
-        hash,
-        omitted,
-        hits: hits
-            .iter()
-            .map(|hit| JsonHit {
-                line_start: hit.line_start,
-                line_end: hit.line_end,
-                score: format_score(hit.score),
-                text: excerpt(archive, hit, context),
-            })
-            .collect(),
-    };
-    match serde_json::to_string(&body) {
-        Ok(text) => finish(text),
-        Err(_) => "no matches\n".to_string(),
-    }
-}
-
-fn truncate_first(
-    hash: &str,
-    hit: &Hit,
-    archive: Option<&str>,
     args: &QueryArgs,
-    omitted: usize,
 ) -> String {
     if args.json {
-        let mut text = excerpt(archive, hit, args.context);
-        let mut body = render_json(hash, &[trimmed(hit, text.clone())], None, 0, omitted);
-        while body.len() > args.max_bytes && !text.is_empty() {
-            text.pop();
-            while !text.is_empty() && !text.is_char_boundary(text.len()) {
-                text.pop();
-            }
-            body = render_json(hash, &[trimmed(hit, text.clone())], None, 0, omitted);
-        }
-        return fit_str(&body, args.max_bytes);
+        let body = JsonOut {
+            hash,
+            omitted,
+            hits: hits.into_iter().collect(),
+        };
+        return format!(
+            "{}\n",
+            serde_json::to_string(&body).expect("JSON-safe fields")
+        );
     }
-    let note = if omitted > 0 {
-        format!("\n\u{2026} [{omitted} more hits; raise --limit]\n")
-    } else {
-        "\n".to_string()
-    };
-    let head = format!("{}\n", header(hit));
-    let body = excerpt(archive, hit, args.context);
-    if args.max_bytes == 0 {
-        return String::new();
+    let mut body = String::new();
+    for hit in hits {
+        use std::fmt::Write;
+        let _ = writeln!(
+            body,
+            "[L{}-{} \u{00b7} score {}]\n{}",
+            hit.line_start, hit.line_end, hit.score, hit.text
+        );
     }
-    let reserve = if head.len() + note.len() <= args.max_bytes {
-        note.len()
-    } else {
-        0
-    };
-    let room = args.max_bytes.saturating_sub(reserve);
-    let mut out = fit_str(&format!("{head}{body}"), room);
-    if reserve > 0 && out.len() + note.len() <= args.max_bytes {
-        if !out.ends_with('\n') {
-            out.push('\n');
-        }
-        let extra = note.trim_start_matches('\n');
-        if out.len() + extra.len() <= args.max_bytes {
-            out.push_str(extra);
+    if omitted > 0 {
+        let long = format!("\u{2026} [{omitted} more hits; raise --limit or --max-bytes]\n");
+        let short = format!("[+{omitted} hits]\n");
+        if let Some(note) = [long, short]
+            .into_iter()
+            .find(|note| body.len() + note.len() <= args.max_bytes)
+        {
+            body.push_str(&note);
+        } else if body.is_empty() {
+            // The caller will emit bounded failure status instead.
+            return format!("[+{omitted} hits]\n");
         }
     }
-    fit_str(&out, args.max_bytes)
+    if body.is_empty() {
+        body.push_str("no matches\n");
+    }
+    body
 }
 
-fn trimmed(hit: &Hit, text: String) -> Hit {
-    Hit {
-        line_start: hit.line_start,
-        line_end: hit.line_end,
+fn excerpt(lines: &[&str], hit: &Hit, (start, end): LineRange, context: usize) -> JsonHit {
+    let start = usize::try_from(start).unwrap_or(1).max(1);
+    let end = usize::try_from(end).unwrap_or(start).max(start);
+    let (from, to, text) = if end <= lines.len() {
+        let from = start.saturating_sub(context).max(1);
+        let to = end.saturating_add(context).min(lines.len());
+        (from, to, lines[from - 1..to].join("\n"))
+    } else {
+        let local: Vec<_> = hit.text.split('\n').collect();
+        let base = usize::try_from(hit.line_start).unwrap_or(1).max(1);
+        let from = start.saturating_sub(context).max(base);
+        let last = base + local.len() - 1;
+        let to = end.saturating_add(context).min(last);
+        (from, to, local[from - base..=to - base].join("\n"))
+    };
+    JsonHit {
+        line_start: as_i64(from),
+        line_end: as_i64(to),
+        score: format_score(hit.score),
         text,
-        score: hit.score,
     }
 }
 
-fn header(hit: &Hit) -> String {
-    format!(
-        "[L{}-{} \u{00b7} score {}]",
-        hit.line_start,
-        hit.line_end,
-        format_score(hit.score)
-    )
-}
-
-fn excerpt(archive: Option<&str>, hit: &Hit, context: usize) -> String {
-    let Some(archive) = archive else {
-        return hit.text.clone();
-    };
-    let start = usize::try_from(hit.line_start).unwrap_or(1).max(1);
-    let end = usize::try_from(hit.line_end).unwrap_or(start).max(start);
-    let from = start.saturating_sub(context).max(1);
-    let lines: Vec<&str> = archive.lines().collect();
-    if lines.is_empty() || from > lines.len() {
-        return hit.text.clone();
-    }
-    let to = end.saturating_add(context).min(lines.len());
-    if from > to {
-        return hit.text.clone();
-    }
-    lines[from - 1..to].join("\n")
-}
-
-fn finish(text: String) -> String {
-    if text.ends_with('\n') {
-        text
+fn omitted_preview(
+    hash: String,
+    hit: &Hit,
+    args: &QueryArgs,
+    archive_available: bool,
+    preview: &MatchPreview<'_>,
+) -> QuerySuccess {
+    let (start, end) = hit
+        .focus
+        .first()
+        .copied()
+        .or_else(|| {
+            preview
+                .regex
+                .and_then(|regex| regex_ranges(hit, regex).next())
+        })
+        .or_else(|| {
+            let (id, tokenizers) = hit.indexed.as_ref()?;
+            tokenizers.iter().find_map(|&tokenizer| {
+                let anchors = preview.anchors(hit, *id, tokenizer)?;
+                Some((anchors.first()?.0, anchors.last()?.1))
+            })
+        })
+        .unwrap_or((hit.line_start, hit.line_end));
+    let note = if archive_available {
+        format!(
+            "match omitted; esuna recall {} --lines {start}:{end}\n",
+            args.id
+        )
     } else {
-        format!("{text}\n")
-    }
+        "match omitted; raise --max-bytes\n".to_string()
+    };
+    capped_error(hash, &note, args.max_bytes)
 }
 
-fn fit_str(text: &str, max: usize) -> String {
-    if text.len() <= max {
-        return text.to_string();
+fn capped_error(hash: String, note: &str, max: usize) -> QuerySuccess {
+    let stderr = [note, "omitted\n", ""]
+        .into_iter()
+        .find(|line| line.len() <= max)
+        .unwrap_or_default()
+        .to_string();
+    QuerySuccess {
+        hash,
+        stdout: String::new(),
+        stderr,
+        exit: 1,
     }
-    let mut end = max.min(text.len());
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_string()
 }
 
 fn format_score(score: f64) -> String {
@@ -989,7 +1275,7 @@ mod tests {
             fts: false,
             json: false,
         };
-        let hits = search(&conn, &hash, &args).expect("search");
+        let hits = search(&conn, &hash, &args, None).expect("search");
         assert!(
             hits.iter().any(|hit| hit.text.contains("panicked at")
                 && hit.line_start <= 2
@@ -1002,7 +1288,13 @@ mod tests {
             regex: true,
             ..args
         };
-        let regex_hits = search(&conn, &hash, &regex_args).expect("regex");
+        let regex_hits = search(
+            &conn,
+            &hash,
+            &regex_args,
+            query_regex(&regex_args).unwrap().as_ref(),
+        )
+        .expect("regex");
         assert!(regex_hits.iter().any(|hit| hit.text.contains(sha)));
         let special = QueryArgs {
             id: hash.clone(),
@@ -1022,7 +1314,7 @@ mod tests {
             fts: false,
             json: false,
         };
-        let found = search(&conn, &hash, &special).expect("special terms");
+        let found = search(&conn, &hash, &special, None).expect("special terms");
         assert!(found.is_empty());
     }
 
@@ -1088,7 +1380,7 @@ mod tests {
             fts: false,
             json: false,
         };
-        let hits = search(&conn, &hash, &args).expect("search");
+        let hits = search(&conn, &hash, &args, None).expect("search");
         let blob = hits
             .iter()
             .map(|hit| hit.text.clone())
@@ -1127,7 +1419,7 @@ mod tests {
         let mut samples = Vec::new();
         for _ in 0..5 {
             let started = std::time::Instant::now();
-            let _ = search(&conn, &hash64("b2"), &args).expect("query");
+            let _ = search(&conn, &hash64("b2"), &args, None).expect("query");
             samples.push(started.elapsed());
         }
         samples.sort();

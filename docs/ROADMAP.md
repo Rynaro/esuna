@@ -1,0 +1,81 @@
+# Esuna delivery roadmap
+
+**Updated** 2026-12-12 · **Research and evidence** [Competitive landscape](research/2026-12-12-competitive-landscape.md) · [Local comparison report](../evals/LOCAL_BENCHMARK.md)
+
+## Direction
+
+Prioritize reliable first results, exact recovery, and unchanged command behavior. Choose the next work from measured task demand and host-visible results. The existing [CLI reference](REFERENCE.md), [filter guide](FILTERS.md), [hook guide](HOOKS.md), and [evaluation guide](../evals/README.md) describe capabilities already in the repository.
+
+The initial research found two Stage 1 defects. Wrapped `cat` could change unsafe bytes, and a capped indexed query could omit its matching line. Stage 1 fixed both. Unsafe output passes through unchanged, and bounded query output keeps a whole matching line or reports that it did not fit. For a stable source file and known key, native scoped search can be the shortest path. A 3,000-line synthetic example returned a 117-byte record with scoped `rg`; `esuna recall --grep` also retrieved the exact line from its archive.
+
+## Delivery status
+
+| Stage | Status | Result |
+|---|---|---|
+| 1. Byte fidelity and bounded recovery | Complete | Unsafe bytes and disabled direct execution pass through. Capped queries retain complete matching lines or return an omission status and recovery hint. |
+| 2. First-view test evidence | Complete, opt-in | A recognized default Jest reporter can retain complete assertion groups with test titles and source frames. Ambiguous or unsupported formats use the existing output path. |
+| 3. Matched local task comparisons | Screening complete | Five randomized blocks across nine workflows, with pinned Esuna and peer binaries. Provider usage and actual model outcomes were unavailable, so confirmatory provider comparisons remain deferred. |
+| 4. Measured expansion | Local screening complete, opt-in | Live stderr for direct built-in Cargo tests passed local latency and output gates. It remains opt-in while broader workflow and host coverage are gathered. |
+
+## Stage 1 — byte fidelity and recovery
+
+Tests cover stdout and stderr independently, invalid UTF-8, NUL, direct bypass, Unix signal status, and a `--then` shaper receiving the original bytes. When either captured stream contains invalid UTF-8 or NUL, Esuna passes both through and skips history and archive storage. `ESUNA_DISABLED=1` or `true` bypasses direct command filtering and storage. A configured `--then` shaper still runs under the selected status policy.
+
+The query byte cap includes the complete rendered response. When a match needs a shorter preview, complete matching lines take priority over optional context and secondary hits. If no full hit fits, query exits 1 with empty stdout and a bounded recovery hint when space allows. See [CLI reference](REFERENCE.md#output-recall-and-privacy).
+
+## Stage 2 — first-view assertion evidence
+
+The shipped Jest filter retained test names and frames while dropping expected/received values in a local failure fixture. Offline scoring now checks that the test, values, and location remain associated in the first view or in a specifically scored archive recovery. The opt-in `ESUNA_JEST_ASSERTIONS=1` path recognizes the default Jest failure reporter, keeps complete assertion bodies, titles, and matching frames, and caps a preview only when it fits. Unrecognized structures use the established filter path. A recognized, complete assertion whose preview exceeds the budget is shown in full. Real Jest and held-out fixtures exercise separate suites, root and space-containing test paths, nested diffs, multiline values, and repeated field names. These regressions were also verified with real Jest output. See [CLI reference](REFERENCE.md#optional-jest-assertion-preview) and [local comparisons](../evals/LOCAL_BENCHMARK.md).
+
+This formatter is deliberately scoped to the built-in Jest filter and its default reporter. Other reporters, JSON mode, command pipelines, custom filters, or incomplete structures stay on the established path.
+
+## Stage 3 — matched local task comparisons
+
+The local runner exercises terse success, real and generated Jest failures, known and ephemeral searches, a large read, repeat and edit behavior, and slow success and failure commands. Five randomized blocks use reset workspaces and a simulated 4,096-byte host display cap. Expected values remain hidden from recovery selectors. Pinned peers are included only where their command interface overlaps.
+
+Across five real Jest runs, the opt-in preview retained both assertion values and locations in the first response every time. Stage 1 and RTK recovered the evidence after one extra command on all five runs. For a known search key, a scoped native `rg` command returned the exact record in a median of 47 projected bytes. That is an efficiency reference for a term already known to the caller.
+
+These are command and simulated-display results. They do not model a language model, provider accounting, or a production host. The first-view and recovery counts describe only the listed fixtures. Full per-workflow results and the exact runner are in [local comparisons](../evals/LOCAL_BENCHMARK.md).
+
+## Stage 4 — bounded live Cargo diagnostics
+
+A five-block screen using Cargo-shaped fixtures compared native Cargo with same-binary buffered, opt-in streaming, and bypass modes. For failing and passing test commands, streaming brought the selected diagnostic to the subprocess pipe roughly 300 ms earlier than buffered Esuna. The same-task output remained compact at 389 bytes on failure and 376 bytes on success, compared with 3,013 and 3,002 bytes from bypass. Each mode preserved its expected exit status and exact diagnostic.
+
+A separate warm Cargo/libtest probe verified the behavior on real offline Rust tests, including a controlled 350 ms delay. Across five matched blocks, first stderr evidence arrived in a median of 412.47 ms with same-binary buffered Esuna and 42.19 ms with the live option on failure. Success medians were 430.69 ms and 28.37 ms. Each mode returned the expected status and emitted the exact diagnostic once. Overall elapsed time remained within the predeclared 1.05 ratio. These timings describe local pipe arrival, not when a host displays the diagnostic to a model.
+
+Set `ESUNA_CARGO_LIVE_STDERR=1` for direct built-in `cargo test` runs. Stderr streams live and is not included in recall archives. Safe stdout can still be compacted while at or below 1 MiB. Unsafe output and stdout overflow pass through and skip storage. Disable the variable to return to buffered behavior. See [CLI reference](REFERENCE.md#optional-live-cargo-stderr).
+
+## Next checks and rollback
+
+- Measure supported hosts’ actual visible output and concurrent draining of stdout and stderr.
+- Expand local workflows only where discovery or task evidence shows demand.
+- Start provider-controlled comparisons only after defining the tasks, cache policy, sample size, and spend cap. Until then provider cost and solve effects remain unknown.
+- Turn off `ESUNA_CARGO_LIVE_STDERR` or `ESUNA_JEST_ASSERTIONS` to return the affected command to the established behavior.
+
+Keep the native scoped command available where it answers a known-key search more directly. Defer broader formatters, host recovery integrations, and savings claims until matched, evidence-complete measurements support them.
+
+## Future provider comparison gate
+
+The local screens select candidates for further testing; they do not establish model quality, provider savings, or broad parity. Before any provider trial, pin the task set, model, effort, cache strata, sample policy, accounting rules, and spend cap.
+
+For the pilot selection signal, seek either a 15 percentage-point increase in complete first-view answers or one fewer unnecessary recovery call per eligible task, while retaining required evidence. Five blocks show early variation and do not support a broad claim. If usage is missing, cost stays unknown.
+
+A confirmatory candidate must pass protected semantic and byte checks. The lower 95% confidence bound for the verified-success difference must exceed -5 percentage points. In addition, either the upper 95% bound for cost per verified solve must be at most 0.95, or the elapsed-time-per-solve ratio must be at most 0.90. Keep the other metric within 1.05. Compute each per-solve metric by summing cost or elapsed time across every attempt, including failures and retries, then dividing by verified solves. The metric is undefined when there are zero verified solves. Bootstrap matched task clusters so repeated blocks of the same task remain together.
+
+For a named workflow, parity requires the same quality conditions and cost and time per verified solve within 1.05 of each named native or peer arm. An Esuna advantage clears the 0.95 cost ratio or 0.90 time ratio without worsening the other metric beyond 1.05. Publish each tested workflow and comparison separately. These are proposed thresholds, not current results.
+
+For a future Stage 4 family screen, rank eligible work as `calls per 100 tasks × median avoidable host-visible bytes per call`. Avoidable bytes are the positive difference between native model-visible bytes and an evidence-complete compact alternative, including recovery calls under the same host limit. Exclude bytes already hidden by the host. Report evidence misses and time to useful evidence beside the score. A candidate that fails or has incomplete evidence is ineligible.
+
+Roll back a filter or integration for a command family if it loses required evidence, changes command status or permissions, exceeds its output bound without clear recovery, or increases verified cost without a time or quality gain. Keep a user-controlled bypass.
+
+## Deferred work
+
+- Broader command packs wait for discovery showing demand after native host limits.
+- AST-aware diff formatting waits for tasks where declaration context is missing from ordinary diffs.
+- New MCP execution tools and provider proxies wait for evidence that shell, query, and host interfaces cannot recover output safely.
+- Additional host integrations wait for pinned install and result-replacement checks across the four supported hosts.
+- Savings claims wait for replicated provider measurements with verified tasks, full attempt accounting, and actual model-visible output.
+
+## Provenance
+
+This roadmap summarizes the source research, commits 6cb5c4f, 04b587f, and 087e74c, the five-block local task screen, and warm local Cargo tests. See the [benchmark report](../evals/LOCAL_BENCHMARK.md) for pinned measurements and reproduction steps. The reported pilots ran on the listed commits; the Jest regressions found during review were fixed and rechecked on real output. No provider usage was collected.

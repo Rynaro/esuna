@@ -1,4 +1,4 @@
-use esuna::budget::{apply, effective, Budget, DedupMode};
+use esuna::budget::{apply, effective, is_error_class, is_must_keep, Budget, DedupMode};
 use esuna::eval::split_exit;
 use esuna::{builtin_filters, estimate_tokens, present, render_body, Ctx};
 
@@ -19,6 +19,18 @@ fn empty_single_line_and_missing_newline_stay_put() {
     assert_eq!(apply("", &budget, 0), "");
     assert_eq!(apply("only\n", &budget, 1), "only\n");
     assert_eq!(apply("only", &budget, 0), "only");
+}
+
+#[test]
+fn minitest_timing_is_optional_and_assertion_failures_stay_protected() {
+    let timing = "Finished in 0.01s, 3.0 runs/s, 3.0 assertions/s.";
+    assert!(!is_error_class(timing));
+    let failure = "assertion failed: expected \"Ada\", got \"Bob\".";
+    assert!(is_error_class(failure));
+    assert!(is_must_keep(failure));
+    assert!(is_must_keep(
+        "3 runs, 3 assertions, 0 failures, 0 errors, 0 skips"
+    ));
 }
 
 #[test]

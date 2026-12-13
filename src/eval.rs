@@ -1,8 +1,10 @@
 //! Session comparison. Byte estimates are a local backstop. Provider totals
 //! are recorded only when a usage file is supplied.
 
+pub use crate::assertion_evidence::AssertionEvidenceReport;
+use crate::assertion_evidence::{Evidence, Stream};
 use crate::filters::Filter;
-use crate::strategies::{present, Ctx};
+use crate::strategies::{present, Ctx, Shown};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,6 +21,7 @@ pub struct Report {
     pub recall_lines: usize,
     pub violations: Vec<String>,
     pub usage: UsageVerdict,
+    pub assertion_evidence: Vec<AssertionEvidenceReport>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +61,7 @@ struct Call {
     fixture: Option<String>,
     #[serde(default)]
     exit: i32,
+    assertion_evidence: Option<Evidence>,
 }
 
 pub fn evaluate(
@@ -74,32 +78,44 @@ pub fn evaluate(
     let mut bytes_filtered = 0;
     let mut recall_lines = 0;
     let mut violations = Vec::new();
+    let mut assertion_evidence = Vec::new();
     for call in &session.calls {
         let (stdout, exit_code) = load_call(call, &base)?;
-        let stderr = call.stderr.clone();
+        let stderr = &call.stderr;
         let raw = format!("{stdout}{stderr}");
         let filter = filters
             .iter()
             .find(|filter| filter.pattern.is_match(&call.command));
-        let shown = match filter {
-            Some(filter) => {
-                let mut ctx = Ctx::new(&call.command, exit_code);
-                ctx.allow_collapse = false;
-                let out = present(filter, &stdout, &ctx, Some(recall_dir));
-                let err = if filter.filter_stderr {
-                    present(filter, &stderr, &ctx, Some(recall_dir))
-                } else {
-                    crate::strategies::Shown {
-                        text: stderr.clone(),
-                        archived: None,
-                        pointer: None,
-                        summary_tail: String::new(),
-                    }
-                };
-                format!("{}{}", out.text, err.text)
-            }
-            None => raw.clone(),
+        let mut ctx = Ctx::new(&call.command, exit_code);
+        ctx.allow_collapse = false;
+        let out = if let Some(filter) = filter {
+            present(filter, &stdout, &ctx, Some(recall_dir))
+        } else {
+            original_stream(&stdout)
         };
+        let err = if let Some(filter) = filter.filter(|filter| filter.filter_stderr) {
+            present(filter, stderr, &ctx, Some(recall_dir))
+        } else {
+            original_stream(stderr)
+        };
+        if let Some(evidence) = &call.assertion_evidence {
+            let (original, presented) = match evidence.stream {
+                Stream::Stdout => (&stdout, &out),
+                Stream::Stderr => (stderr, &err),
+            };
+            let score = evidence
+                .score(original, &presented.text, presented.archived.as_deref())
+                .map_err(|err| format!("{}: {err}", call.command))?;
+            if score.after_recovery < score.required {
+                violations.push(format!(
+                    "{}: {} required assertions missing from the scored evidence",
+                    call.command,
+                    score.required - score.after_recovery,
+                ));
+            }
+            assertion_evidence.push(score);
+        }
+        let shown = format!("{}{}", out.text, err.text);
         bytes_raw += raw.len();
         bytes_filtered += shown.len();
         recall_lines += shown
@@ -122,7 +138,17 @@ pub fn evaluate(
         recall_lines,
         violations,
         usage,
+        assertion_evidence,
     })
+}
+
+fn original_stream(text: &str) -> Shown {
+    Shown {
+        text: text.to_string(),
+        archived: None,
+        pointer: None,
+        summary_tail: String::new(),
+    }
 }
 
 fn load_call(call: &Call, base: &Path) -> Result<(String, i32), String> {
@@ -274,6 +300,10 @@ note: est_tokens is ceil(bytes/4), not a provider bill
         recall = report.recall_lines,
         violations = report.violations.len(),
     );
+    for evidence in &report.assertion_evidence {
+        out.push_str(&evidence.summary());
+        out.push('\n');
+    }
     for violation in &report.violations {
         out.push_str(violation);
         out.push('\n');
@@ -388,6 +418,8 @@ pub struct ReplaySummary {
     pub est_tokens_raw: usize,
     pub est_tokens_filtered: usize,
     pub fidelity_violations: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub assertion_evidence: Vec<AssertionEvidenceReport>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -497,6 +529,10 @@ pub fn render_suite_report(report: &SuiteReport, json: bool) -> Result<String, S
                 bytes_filtered = replay.bytes_filtered,
                 violations = replay.fidelity_violations.len(),
             ));
+            for evidence in &replay.assertion_evidence {
+                out.push_str(&evidence.summary());
+                out.push('\n');
+            }
             for violation in &replay.fidelity_violations {
                 out.push_str(violation);
                 out.push('\n');
@@ -553,6 +589,7 @@ fn evaluate_scenario(
             est_tokens_raw: report.est_tokens_raw,
             est_tokens_filtered: report.est_tokens_filtered,
             fidelity_violations: report.violations,
+            assertion_evidence: report.assertion_evidence,
         });
     }
     let min_runs = options.min_runs.unwrap_or(scenario.min_runs);
@@ -980,6 +1017,7 @@ mod tests {
             recall_lines: 0,
             violations: Vec::new(),
             usage: UsageVerdict::CostRegression,
+            assertion_evidence: Vec::new(),
         };
         assert_eq!(report_status(&report), 2);
         assert!(render_report(&report).contains("fail: cost regression"));

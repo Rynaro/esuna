@@ -33,21 +33,37 @@ fn oversize_entry_is_rejected_and_the_host_sees_raw() {
     };
     assert!(store_with(dir.path(), "0123456789", &tiny).is_err());
 
-    let home = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
+    let raw = format!(
+        "first archive line\n{}last archive line\n",
+        "repeated archive fixture content\n".repeat(1_500)
+    );
+    fs::write(root.path().join("archive.txt"), &raw).unwrap();
+    let run = |recall: &Path, max_entry_bytes: &str| {
+        esuna(root.path())
+            .args(["cat", "archive.txt"])
+            .current_dir(root.path())
+            .env("ESUNA_CONFIG", root.path().join("config.toml"))
+            .env("ESUNA_RECALL_DIR", recall)
+            .env("ESUNA_RECALL_MAX_BYTES", "1048576")
+            .env("ESUNA_RECALL_MAX_ENTRY_BYTES", max_entry_bytes)
+            .env("ESUNA_NO_PROJECT_FILTERS", "1")
+            .env("ESUNA_HISTORY", "0")
+            .env("ESUNA_COLLAPSE", "0")
+            .env_remove("ESUNA_DISABLED")
+            .output()
+            .unwrap()
+    };
+    let control = tempfile::tempdir().unwrap();
+    let compact = run(control.path(), "1048576");
+    assert!(compact.status.success(), "{:?}", compact.stderr);
+    assert!(compact.stdout.len() < raw.len());
+    assert!(String::from_utf8_lossy(&compact.stdout).contains("raw: "));
+
     let recall = tempfile::tempdir().unwrap();
-    git(root.path(), &["init", "-q"]);
-    fs::write(root.path().join("a.txt"), "hello\n").unwrap();
-    let shown = esuna(home.path())
-        .args(["git", "status"])
-        .current_dir(root.path())
-        .env("ESUNA_RECALL_DIR", recall.path())
-        .env("ESUNA_RECALL_MAX_ENTRY_BYTES", "8")
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&shown.stdout);
-    assert!(stdout.contains("(use "), "{stdout}");
-    assert!(!stdout.contains("raw: "), "{stdout}");
+    let shown = run(recall.path(), "8");
+    assert!(shown.status.success(), "{:?}", shown.stderr);
+    assert_eq!(shown.stdout, raw.as_bytes());
     assert!(fs::read_dir(recall.path()).unwrap().next().is_none());
 }
 
@@ -249,15 +265,4 @@ fn esuna(home: &Path) -> Command {
         .env_remove("ESUNA_RECALL_COMPRESS")
         .env_remove("ESUNA_RECALL_REDACT");
     cmd
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .status()
-        .unwrap();
-    assert!(status.success(), "git {args:?}");
 }

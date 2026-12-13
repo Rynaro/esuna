@@ -10,6 +10,7 @@ fn esuna(home: &Path, data: &Path, recall: &Path) -> Command {
         .env("ESUNA_TRUST_FILE", home.join("trust.json"))
         .env("ESUNA_NO_PROJECT_FILTERS", "1")
         .env("ESUNA_HISTORY", "1")
+        .env_remove("ESUNA_DISABLED")
         .env_remove("ESUNA_FILTERS")
         .env_remove("ESUNA_CONFIG")
         .env_remove("ESUNA_RECALL_TTL_DAYS")
@@ -227,4 +228,176 @@ fn recall_slices_the_archive_without_the_database() {
         .unwrap();
     assert_eq!(still.status.code(), Some(0), "{:?}", still.stderr);
     assert_eq!(still.stdout, lines[0].as_bytes());
+}
+
+#[test]
+fn capped_query_shows_the_whole_matching_line_in_each_search_mode() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let recall = home.path().join("recall");
+    let filters = filter(home.path());
+    let path = home.path().join("events.log");
+    let target = "job completed auditrecord 1500 request LARK731 result cobaltviolet going clément";
+    let raw: String = (1..=3_000)
+        .map(|i| {
+            let record = match i {
+                1_500 => target.to_string(),
+                1_501 => "temporary callback CALLEND".to_string(),
+                1_510 => "second alternate FTSALTBETA go".to_string(),
+                2_100 => format!("BIGLINE {}", "雪".repeat(250)),
+                _ => format!("job completed auditrecord {i:04} request ORDINARY result amber"),
+            };
+            format!("noise {record} payload abcdefghijklmnopqrstuvwxyz0123456789 🌙\n")
+        })
+        .collect();
+    fs::write(&path, &raw).unwrap();
+    let script = "import pathlib, sys\nsys.stdout.write(pathlib.Path(sys.argv[1]).read_text())\n";
+    let archived = esuna(home.path(), &data, &recall)
+        .env("ESUNA_FILTERS", filters)
+        .args(["python3", "-c", script, path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let preview = String::from_utf8(archived.stdout).unwrap();
+    let hash = preview
+        .lines()
+        .find_map(|line| line.strip_prefix("query: esuna query "))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
+    let expected = [(1_500, raw.lines().nth(1_499).unwrap())];
+    let alternatives = [expected[0], (1_510, raw.lines().nth(1_509).unwrap())];
+    for (search, records) in [
+        (&["LARK731"][..], &expected[..]),
+        (&["--regex", r"LARK[0-9]+"][..], &expected[..]),
+        (
+            &["--fts", r#""LARK731" AND "cobaltviolet""#][..],
+            &expected[..],
+        ),
+        (&["--fts", "LARK731 OR FTSALTBETA"][..], &alternatives[..]),
+        (&["--fts", "NEAR(clement LARK731, 5)"][..], &expected[..]),
+        (&["go"][..], &alternatives[..]),
+    ] {
+        for json in [&[][..], &["--json"][..]] {
+            let result = esuna(home.path(), &data, &recall)
+                .args([
+                    "query",
+                    hash,
+                    "--limit",
+                    "1",
+                    "--context",
+                    "0",
+                    "--max-bytes",
+                    "500",
+                ])
+                .args(search)
+                .args(json)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{:?}", result.stderr);
+            assert!(result.stdout.len() <= 500, "{:?}", result.stdout);
+            let shown = String::from_utf8(result.stdout).unwrap();
+            if json.is_empty() {
+                assert!(
+                    records.iter().any(|(line, expected)| {
+                        shown.lines().any(|actual| actual == *expected)
+                            && shown.contains(&format!("[L{line}-{line} "))
+                    }),
+                    "{shown}"
+                );
+            } else {
+                let parsed: serde_json::Value = serde_json::from_str(&shown).unwrap();
+                let hit = &parsed["hits"][0];
+                assert!(
+                    records.iter().any(|(line, expected)| {
+                        hit["text"] == *expected
+                            && hit["line_start"] == *line
+                            && hit["line_end"] == *line
+                    }),
+                    "{shown}"
+                );
+            }
+        }
+    }
+
+    let tiny = esuna(home.path(), &data, &recall)
+        .args(["query", hash, "LARK731", "--json", "--max-bytes", "12"])
+        .output()
+        .unwrap();
+    assert!(tiny.stdout.len() <= 12);
+    assert!(!tiny.status.success(), "{:?}", tiny.stdout);
+    assert!(tiny.stdout.is_empty(), "{:?}", tiny.stdout);
+    assert!(tiny.stderr.len() <= 12);
+
+    let multiline = esuna(home.path(), &data, &recall)
+        .args([
+            "query",
+            hash,
+            "--regex",
+            r"LARK731[^\n]*\nnoise temporary callback CALLEND",
+            "--context",
+            "0",
+            "--max-bytes",
+            "500",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(multiline.status.success(), "{:?}", multiline.stderr);
+    let payload: serde_json::Value = serde_json::from_slice(&multiline.stdout).unwrap();
+    assert_eq!(payload["hits"][0]["line_start"], 1_500);
+    assert_eq!(payload["hits"][0]["line_end"], 1_501);
+    assert!(payload["hits"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("CALLEND"));
+
+    let too_long = esuna(home.path(), &data, &recall)
+        .args([
+            "query",
+            hash,
+            "BIGLINE",
+            "--context",
+            "0",
+            "--max-bytes",
+            "500",
+        ])
+        .output()
+        .unwrap();
+    assert!(!too_long.status.success());
+    assert!(too_long.stdout.is_empty());
+    let guidance = String::from_utf8(too_long.stderr).unwrap();
+    assert!(guidance.contains("match omitted"), "{guidance}");
+    assert!(guidance.contains("--lines 2100:2100"), "{guidance}");
+    assert!(guidance.len() <= 500);
+
+    let absent = esuna(home.path(), &data, &recall)
+        .args([
+            "query",
+            hash,
+            "thistermdoesnotappear",
+            "--json",
+            "--max-bytes",
+            "500",
+        ])
+        .output()
+        .unwrap();
+    assert!(absent.status.success(), "{:?}", absent.stderr);
+    let payload: serde_json::Value = serde_json::from_slice(&absent.stdout).unwrap();
+    assert_eq!(payload["hits"], serde_json::json!([]));
+    assert_eq!(payload["omitted"], 0);
+    let tiny_absent = esuna(home.path(), &data, &recall)
+        .args([
+            "query",
+            hash,
+            "thistermdoesnotappear",
+            "--json",
+            "--max-bytes",
+            "8",
+        ])
+        .output()
+        .unwrap();
+    assert!(!tiny_absent.status.success());
+    assert!(tiny_absent.stdout.is_empty());
+    assert!(tiny_absent.stderr.len() <= 8);
 }

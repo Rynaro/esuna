@@ -4,29 +4,29 @@
 
 <p align="center">Keep useful command output. Skip the repetition.</p>
 
-Put `esuna` in front of a command you already use.
+Put `esuna` before a command you already use.
 
 ```sh
 esuna cargo test
 ```
 
-Esuna preserves the command’s exit status and keeps failures and useful diagnostics visible while trimming repetitive output.
+Esuna keeps failures visible, trims repetitive output, and preserves exit status.
 
-| Measure | Raw | With Esuna | Change |
-|---|---:|---:|---:|
-| [Output tokens (14 replays)](evals/README.md#reproducing-replay-aggregates) | 131,440 | 12,827 | 90.2% fewer |
-| [Correct fields (2 tasks)](evals/README.md#small-accuracy-pilot) | 12/12 | 12/12 | Same |
-| [Session tokens (2 tasks)](evals/README.md#small-accuracy-pilot) | 27,368 | 27,339 | 0.11% fewer |
+| Measure | Before | With Esuna | Scope |
+|---|---:|---:|---|
+| [Estimated output tokens](evals/README.md#reproducing-replay-aggregates) | 131,440 | 12,827 | 14 replays, 90.2% fewer |
+| [Complete Jest first responses](evals/LOCAL_BENCHMARK.md#stage-3-task-results) | 0/5, previous Esuna | 5/5, opt-in | Two failures, simulated 4,096-byte display limit |
+| [Cargo failure diagnostic](evals/LOCAL_BENCHMARK.md#warm-real-cargo-check) | 412 ms, buffered | 42 ms, live | Median time to local pipe, controlled 350 ms delay |
 
-Output tokens are estimated with `ceil(bytes / 4)`. This is not a provider bill. Large inputs drive the replay total. The median byte reduction was 41.9%. Accuracy and session tokens come from a separate pilot. [See command examples](assets/output-comparison.svg).
+The median byte reduction was 41.9%. Large inputs skew the total. The `ceil(bytes / 4)` estimate is not a provider bill. Jest and Cargo improvements are opt-in with `ESUNA_JEST_ASSERTIONS=1` and `ESUNA_CARGO_LIVE_STDERR=1`. [See command examples](assets/output-comparison.svg).
 
 Esuna works from the shell and supports Claude Code, Codex, Cursor, and OpenCode.
 
-<p align="center"><a href="#quick-start">Quick start</a> · <a href="#agent-setup">Agent setup</a> · <a href="docs/REFERENCE.md">Reference</a> · <a href="evals/README.md">Evaluations</a></p>
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#agent-setup">Agent setup</a> · <a href="docs/REFERENCE.md">Reference</a> · <a href="evals/README.md">Evaluations</a> · <a href="docs/ROADMAP.md">Roadmap</a></p>
 
 ## Quick start
 
-Install Esuna from source. You need Git and the stable Rust toolchain with Cargo. Rust 1.80 or newer is required.
+Install from source with Git and Rust 1.80 or newer.
 
 ```sh
 git clone https://github.com/Rynaro/esuna.git
@@ -49,9 +49,9 @@ Untracked files:
 	b.txt
 ```
 
-The fixture has two changed paths. The filtered body is 92 bytes, down from 357. A fresh checkout has no file changes, so your own `esuna git status` output will differ.
+This two-file fixture filters from 357 bytes to 92. A fresh checkout has no changes, so your own `esuna git status` output will differ.
 
-Now try a normal command such as `esuna cargo test`. Esuna includes filters for Git, Python and Node tests, builds, linters, and search. The [filter guide](docs/FILTERS.md) lists them all.
+Try `esuna cargo test`. Built-in filters cover Git, tests, builds, linters, and search. See the [filter guide](docs/FILTERS.md).
 
 ## Why use it
 
@@ -62,29 +62,23 @@ Now try a normal command such as `esuna cargo test`. Esuna includes filters for 
 | `esuna pytest` | Assertion details and file locations | Progress dots and section banners |
 | `esuna rg pattern src` | Search matches and failure lines | ANSI color and, for long lists, excess matches |
 
-If filtering could hide a failure body, Esuna shows the original output. It also shows the original when the shorter output plus its recall pointer costs more by Esuna's estimate. When output is archived, use the path printed after `raw:` with `esuna recall`.
+Esuna shows original output if filtering could hide a failure or if the summary plus recall pointer would cost more. When output is shortened, retrieve it with `esuna recall <path>` using the path printed after `raw:`. Invalid UTF-8 or NUL in either stream passes both through unchanged without storage. `esuna query` preserves complete matching lines within its cap or reports when none fit.
 
 Archives redact common secret formats on a best-effort basis by default. Recovered text can differ if a secret was redacted. Read about [output recall and privacy](docs/REFERENCE.md#output-recall-and-privacy).
 
-Check your own local history and estimates with this command.
+Check local history with `esuna gain --since 7d`.
 
-```sh
-esuna gain --since 7d
-```
-
-Esuna estimates tokens as `ceil(bytes / 4)`. This is an estimate from output size, not a provider bill.
-
-Replay the grep scenario with the following command.
+Replay the grep scenario offline.
 
 ```sh
 esuna eval evals/sessions/grep-flood.json
 ```
 
-The fixture replay includes one recall line. Its estimate can vary with the local archive path length. No provider run is recorded for this scenario. See the [evaluation guide](evals/README.md) for more.
+This scenario includes one recall line, and its byte estimate varies with the local archive path. No provider run is recorded. See the [evaluation guide](evals/README.md).
 
 ## Agent setup
 
-To have a supported coding-agent host wrap matching commands, install a project hook from the repository where you want to use Esuna. A hook is a small host configuration that lets Esuna inspect a command before the agent runs it. The supported host IDs are `claude`, `codex`, `cursor`, and `opencode`. Preview the Codex setup first.
+Install a project hook to have a supported host wrap matching commands. Esuna supports `claude`, `codex`, `cursor`, and `opencode`. Preview Codex setup first.
 
 ```sh
 esuna init --agent codex --dry-run
@@ -96,7 +90,7 @@ Apply the setup if the diff looks right.
 esuna init --agent codex
 ```
 
-`esuna init` defaults to all supported agents at project scope. Hook errors fail open with empty output. Hooks do not widen host permissions. See [hook setup and behavior](docs/HOOKS.md).
+`esuna init` defaults to all supported agents at project scope. Hook errors fail open, and hooks do not widen permissions. See [hook setup and behavior](docs/HOOKS.md).
 
 Set `ESUNA_DISABLED=1` to skip wrapping. See [all hook options](docs/HOOKS.md#install-with-esuna-init).
 
