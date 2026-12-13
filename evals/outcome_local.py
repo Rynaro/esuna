@@ -23,12 +23,14 @@ JEST_ARGV = (
 RG_ARGV = ("rg", "--color=never", "--no-heading", "--with-filename", "-n", "--fixed-strings")
 SEARCH_RUNS_REFERENCE = "esuna-default"
 REGULAR_SEARCH_REFERENCE = "esuna-runs"
+MULTI_FILE_REFERENCE = "esuna-baseline"
 DIFF_HEADER = re.compile(r"([+-]) (Expected|Received)\s+\1 (\d+)")
 QUOTED = r'"(?:[^"\\]|\\.)*"'
 DIFF_VALUE = re.compile(rf"([+-])\s+({QUOTED}): ({QUOTED}),?")
 FRAME = re.compile(r"at [^(]+\((.+):([1-9]\d*):([1-9]\d*)\)")
 NUMBERED_TITLE = re.compile(r"^\s*\d+\.\s+")
 SEARCH_LINE = re.compile(r"(?:(.+?):)?([1-9]\d*):(.*)")
+SEARCH_RECORD = re.compile(r"([1-9]\d*):(.*)")
 
 
 @dataclass(frozen=True)
@@ -41,14 +43,18 @@ class Task:
     exit: int
     source_file: str = ""
     key: str = ""
+    source_files: tuple = ()
 
     @property
     def scoped_argv(self):
-        return (*RG_ARGV, self.key, self.source_file) if self.key else ()
+        return (*RG_ARGV, self.key, *(self.source_files or (self.source_file,))) if self.key else ()
 
     def answer(self, view, workspace):
         if self.kind == "jest":
             return jest_answer(view, workspace, self.argv[len(JEST_ARGV):])
+        if self.source_files:
+            return [row for row in named_search_rows(view, self.source_files)
+                    if self.key in row["text"].split()]
         return search_answer(view, self.source_file, self.key)
 
 
@@ -144,6 +150,20 @@ def search_answer(view, path, key):
     return answer
 
 
+def named_search_rows(view, paths):
+    """Extract explicitly named rows using only paths from the public command."""
+    prefixes = tuple((path, path + ":") for path in paths)
+    for lines in fragments(view):
+        for line in lines:
+            line = line.removeprefix("./")
+            hits = []
+            for path, prefix in prefixes:
+                if line.startswith(prefix) and (match := SEARCH_RECORD.fullmatch(line[len(prefix):])):
+                    hits.append({"path": path, "line": int(match[1]), "text": match[2]})
+            if len(hits) == 1:
+                yield hits[0]
+
+
 def jest_task(root, slug, cases):
     task_root = root / slug
     task_root.mkdir()
@@ -221,8 +241,73 @@ def irregular_search_tasks(root):
                             "session", f"id={ids[row - 1]}", records, row)
 
 
-def build_fixtures(root, *, search_sample=False):
+def file_search_task(root, slug, workflow, term, files, expected_path, row, key):
+    task_root = root / slug
+    task_root.mkdir()
+    for path, records in files.items():
+        source = task_root / path
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("\n".join(records) + "\n", encoding="utf-8")
+    task = Task(slug, workflow, "search",
+                f"Return the file, line number, and full record for key {key}.",
+                (*RG_ARGV, term, *files), 0, key=key, source_files=tuple(files))
+    return task, [{"path": expected_path, "line": row, "text": files[expected_path][row - 1]}]
+
+
+def multi_file_search_tasks(root):
+    rng = random.Random(619387)
+    left, right = "logs/early.log", "logs/late.log"
+    sparse = "logs/relay.log"
+
+    def noisy(state, count):
+        return [f"sync packet={rng.randrange(90000):05d} slot={i % 43:02d} {state}"
+                for i in range(count)]
+
+    files = {left: noisy("queued", 700), sparse: ["sync relay=handoff-accepted route=west"],
+             right: noisy("sent", 745)}
+    yield file_search_task(root, "files-sparse", "multi-file-irregular", "sync",
+                           files, sparse, 1, "relay=handoff-accepted")
+
+    local_path = "logs/freight:west.log"
+    files = {
+        left: [f"freight batch={i % 171:03d} scanned" for i in range(650)],
+        local_path: [f"freight crate={rng.randrange(90000):05d} seal=ready lane=river"
+                     for _ in range(790)],
+    }
+    row = 417
+    files[local_path][row - 1] = files[local_path][row - 1].replace("seal=ready", "seal=held")
+    yield file_search_task(root, "files-layout", "multi-file-irregular", "freight",
+                           files, local_path, row, "seal=held")
+
+    files = {path: [f"probe channel={i % 29:02d} level={level} dt={rng.randrange(7000):04d}"
+                    for i in range(count)]
+             for path, level, count in ((left, 70, 710), (right, 20, 760))}
+    row = 473
+    files[right][row - 1] = files[right][row - 1].replace("level=20", "level=15")
+    yield file_search_task(root, "files-level", "multi-file-irregular", "probe",
+                           files, right, row, "level=15")
+
+    files = {left: [f"index {i:04d} edge=west" for i in range(620)],
+             right: [f"index {i:04d} edge=east" for i in range(630)]}
+    row = 303
+    files[left][row - 1] = files[left][row - 1].replace("edge=west", "edge=isolated")
+    yield file_search_task(root, "files-predictable", "multi-file-predictable", "index",
+                           files, left, row, "edge=isolated")
+
+    ids = rng.sample(range(100000000, 999999999), 1550)
+    files = {left: [f"session id={ident} slot={rng.randrange(7000):04d} open"
+                    for ident in ids[:750]],
+             right: [f"session id={ident} slot={rng.randrange(7000):04d} open"
+                     for ident in ids[750:]]}
+    row = 375
+    yield file_search_task(root, "files-opaque", "multi-file-opaque", "session",
+                           files, left, row, f"id={ids[row - 1]}")
+
+
+def build_fixtures(root, *, search_sample=False, search_files=False):
     root.mkdir()
+    if search_files:
+        return tuple(multi_file_search_tasks(root))
     fixtures = (
         jest_task(root, "jest-dispatch", (
             ("checks/evening.test.js", "keeps the evening cutoff",
@@ -254,13 +339,13 @@ def collect_attempt(task, case_dir, fixtures, arm, binaries, tools, cap, timeout
                     search_mode=None):
     shutil.copytree(fixtures / task.id, case_dir)
     (case_dir / "bin").mkdir()
-    for tool in ("rg", "jest", "node"):
-        launcher(case_dir, tool, tools[tool])
+    for tool, executable in tools.items():
+        launcher(case_dir, tool, executable)
     command = task.scoped_argv if arm == "targeted" else task.argv
     argv = invocation(arm, binaries.get(arm), command)
     env = fixture_env(case_dir)
     env["ESUNA_HISTORY"] = "0"
-    if arm in ("esuna", SEARCH_RUNS_REFERENCE, REGULAR_SEARCH_REFERENCE):
+    if "jest" in tools and arm in ("esuna", SEARCH_RUNS_REFERENCE, REGULAR_SEARCH_REFERENCE):
         env["ESUNA_JEST_ASSERTIONS"] = "1"
     if search_mode is not None and task.kind == "search":
         env["ESUNA_SEARCH_RUNS"] = search_mode
@@ -275,9 +360,13 @@ def collect_attempt(task, case_dir, fixtures, arm, binaries, tools, cap, timeout
         status = "completed"
     answer = None
     if status == "completed":
-        answer = task.answer(project(result.streams, cap), case_dir)
+        view = project(result.streams, cap)
+        answer = task.answer(view, case_dir)
         captured["uncapped_groups"] = len(task.answer(result.streams, case_dir))
         captured["observed_groups"] = len(answer)
+        if task.source_files:
+            captured["visible_files"] = sorted({row["path"] for row in
+                                                 named_search_rows(view, task.source_files)})
     return ({
         "status": status, "answer": answer,
         "elapsed_ms": captured["wall_ms"], "tool_calls": 1,
@@ -289,16 +378,22 @@ def collect(args):
     work = args.out
     work.mkdir()
     fixtures = work / "fixtures"
-    task_answers = build_fixtures(fixtures, search_sample=args.search_sample)
+    task_answers = build_fixtures(fixtures, search_sample=args.search_sample,
+                                  search_files=bool(args.search_files))
     tasks = [task for task, _ in task_answers]
-    tools = {"rg": args.rg, "jest": args.jest_bin, "node": args.node}
+    tools = {"rg": args.rg}
+    if not args.search_files:
+        tools.update(jest=args.jest_bin, node=args.node)
     binaries = {arm: path for arm, path in (
         ("esuna", args.esuna), ("rtk", args.rtk), ("tokf", args.tokf)) if path}
     broad_arms = ["native", *binaries]
+    if args.search_files:
+        binaries[MULTI_FILE_REFERENCE] = args.search_files
     with tempfile.TemporaryDirectory(prefix="esuna-outcomes-") as directory:
         sandbox = Path(directory)
         (sandbox / "bin").mkdir()
-        launcher(sandbox, "node", args.node)
+        if not args.search_files:
+            launcher(sandbox, "node", args.node)
         pins = {name: metadata(path, sandbox, args.timeout)
                 for name, path in (tools | binaries).items()}
         arms = {
@@ -309,19 +404,24 @@ def collect(args):
         for name in binaries:
             pin = pins[name]
             arms[name] = f"{pin['version']} sha256:{pin['sha256']}"
-        arms["esuna"] += " ESUNA_JEST_ASSERTIONS=1"
+        if not args.search_files:
+            arms["esuna"] += " ESUNA_JEST_ASSERTIONS=1"
         search_modes, search_references = {}, []
-        if args.search_runs or args.search_sample:
-            mode = "sample" if args.search_sample else "1"
+        if args.search_runs or args.search_sample or args.search_files:
+            mode = "1" if args.search_runs else "sample"
             search_modes["esuna"] = mode
             binaries[SEARCH_RUNS_REFERENCE] = binaries["esuna"]
             arms[SEARCH_RUNS_REFERENCE] = arms["esuna"]
             search_references.append(SEARCH_RUNS_REFERENCE)
-            if args.search_sample:
+            if args.search_sample or args.search_files:
                 binaries[REGULAR_SEARCH_REFERENCE] = binaries["esuna"]
                 arms[REGULAR_SEARCH_REFERENCE] = arms["esuna"] + " ESUNA_SEARCH_RUNS=1 (search only)"
                 search_modes[REGULAR_SEARCH_REFERENCE] = "1"
                 search_references.append(REGULAR_SEARCH_REFERENCE)
+            if args.search_files:
+                arms[MULTI_FILE_REFERENCE] += " ESUNA_SEARCH_RUNS=sample (search only)"
+                search_modes[MULTI_FILE_REFERENCE] = "sample"
+                search_references.append(MULTI_FILE_REFERENCE)
             arms["esuna"] += f" ESUNA_SEARCH_RUNS={mode} (search only)"
 
         cache = "fresh-local-state"
@@ -368,7 +468,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="new directory for run artifacts")
     parser.add_argument("--esuna", type=executable, required=True)
-    parser.add_argument("--jest-bin", type=executable, required=True)
+    parser.add_argument("--jest-bin", type=executable)
     parser.add_argument("--rg", type=executable, default=shutil.which("rg"))
     parser.add_argument("--node", type=executable, default=shutil.which("node"))
     parser.add_argument("--rtk", type=executable)
@@ -382,13 +482,19 @@ def main():
         "--search-sample", action="store_true",
         help="add irregular fixtures and compare sampled, regular, and default Esuna search",
     )
+    search_modes.add_argument(
+        "--search-files", type=executable, metavar="BASELINE_ESUNA",
+        help="run the multi-file search screen against a prior Esuna binary in sample mode",
+    )
     parser.add_argument("--blocks", type=bounded_int(1, 30), default=2)
     parser.add_argument("--seed", type=bounded_int(0, 2**64 - 1), default=20261213)
     parser.add_argument("--host-bytes", type=bounded_int(100, 1048576), default=4096)
     parser.add_argument("--timeout", type=bounded_int(1, 120), default=15)
     args = parser.parse_args()
-    if not args.rg or not args.node:
-        parser.error("rg and Node must be installed or supplied as explicit paths")
+    if not args.rg:
+        parser.error("rg must be installed or supplied as an explicit path")
+    if not args.search_files and (not args.jest_bin or not args.node):
+        parser.error("supply --jest-bin and install Node or supply --node")
     try:
         collect(args)
     except (OSError, ValueError) as error:

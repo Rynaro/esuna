@@ -1,5 +1,6 @@
-use super::{line_number, Filename, Row, BODY_BYTES, MAX_FIELDS};
+use super::{line_number, Filename, Row, BODY_BYTES, MAX_FIELDS, MIN_RUN};
 use crate::budget::{self, Budget};
+use std::collections::HashSet;
 
 pub(super) fn render(
     text: &str,
@@ -25,89 +26,68 @@ pub(super) fn render(
             !single_input || line_number(parts.lines[0].split_once(':')?.0).is_none()
         }
     };
-    let rows = || {
-        parts
-            .lines
-            .iter()
-            .map(|line| SampleRow::parse(line, show_filename, max_line_bytes))
-    };
-
-    // Boyer–Moore finds a candidate using constant state. The next pass verifies
-    // its share and proposes dominant spellings separately for each number.
-    let mut shape = Majority::default();
-    let mut previous: Option<SampleRow<'_>> = None;
-    for row in rows() {
-        let row = row?;
-        if previous.is_some_and(|prior| prior.path != row.path || prior.number >= row.number) {
-            return None;
-        }
-        shape.observe(Shape::parse(row.payload)?.pattern);
-        previous = Some(row);
-    }
-    let pattern = shape.candidate?;
-    let mut shape_count = 0;
-    let mut spellings = [Majority::default(); MAX_FIELDS];
-    for row in rows() {
-        let shape = Shape::parse(row?.payload)?;
-        if shape.pattern == pattern {
-            shape_count += 1;
-            for (state, value) in spellings.iter_mut().zip(shape.values) {
-                state.observe(value);
-            }
-        }
-    }
-    if shape_count < ninety_percent(parts.lines.len()) {
-        return None;
-    }
-    let mut counts = [0; MAX_FIELDS];
-    for row in rows() {
-        let shape = Shape::parse(row?.payload)?;
-        if shape.pattern == pattern {
-            for (i, value) in shape.values.into_iter().enumerate() {
-                counts[i] += usize::from(spellings[i].candidate == Some(value));
-            }
-        }
-    }
-    let stable: [Option<&str>; MAX_FIELDS] = std::array::from_fn(|i| {
-        spellings[i]
-            .candidate
-            .filter(|_| counts[i] >= ninety_percent(shape_count))
-    });
-
-    let last = parts.lines.len() - 1;
-    let mut selected = vec![0];
-    let mut bytes = parts.lines[0].len() + parts.sep.len();
-    let mut rendered = 1;
-    let mut exceptions = false;
-    for (index, row) in rows().enumerate() {
-        let row = row?;
-        let shape = Shape::parse(row.payload)?;
-        let exceptional = row.protected(parts.lines[index])
-            || shape.pattern != pattern
-            || stable
+    let groups = groups(
+        &parts.lines,
+        show_filename,
+        max_line_bytes,
+        max_lines.min(max_bytes),
+    )?;
+    let multi_file = groups.len() > 1;
+    let mut selection = Selection::default();
+    let mut evidence = false;
+    for (group_index, group) in groups.iter().enumerate() {
+        let start = group.start;
+        let end = groups
+            .get(group_index + 1)
+            .map_or(parts.lines.len(), |next| next.start);
+        let lines = &parts.lines[start..end];
+        let sparse = multi_file && lines.len() < MIN_RUN;
+        let rows = || {
+            lines
                 .iter()
-                .zip(shape.values)
-                .any(|(value, number)| value.is_some_and(|value| value != number));
-        exceptions |= exceptional;
-        if index == 0 || (!exceptional && index != last) {
-            continue;
-        }
-        let gap = index - selected.last()? - 1;
-        if gap > 0 {
-            rendered += 1;
-            bytes += sample_marker(gap).len() + parts.sep.len();
-        }
-        rendered += 1;
-        bytes += parts.lines[index].len() + parts.sep.len();
-        if rendered > max_lines || bytes > max_bytes {
+                .map(|line| SampleRow::parse(line, show_filename, max_line_bytes))
+        };
+        let profile = group
+            .shape
+            .and_then(|shape| shape.candidate)
+            .filter(|_| !sparse)
+            .and_then(|pattern| {
+                stable_fields(rows(), lines.len(), pattern).map(|fields| (pattern, fields))
+            });
+        if let Some((pattern, stable)) = profile {
+            for (offset, row) in rows().enumerate() {
+                let row = row?;
+                let shape = Shape::parse(row.payload)?;
+                let exceptional = row.protected(lines[offset])
+                    || shape.pattern != pattern
+                    || stable
+                        .iter()
+                        .zip(shape.values)
+                        .any(|(value, field)| value.is_some_and(|value| value != field));
+                evidence |= exceptional;
+                if offset == 0 || offset + 1 == lines.len() || exceptional {
+                    selection.keep(start + offset, &parts, max_lines, max_bytes)?;
+                }
+            }
+        } else if multi_file {
+            evidence |= sparse;
+            for index in start..end {
+                selection.keep(index, &parts, max_lines, max_bytes)?;
+            }
+        } else {
             return None;
         }
-        selected.push(index);
     }
-    if !exceptions {
+    if !evidence {
         return None;
     }
 
+    let Selection {
+        indices: selected,
+        bytes,
+        rendered,
+    } = selection;
+    let last = parts.lines.len() - 1;
     // Add adjacent original rows at each edge with the spare budget. Shrinking
     // an existing gap cannot increase the length of its omission marker.
     let extras = |range: &mut dyn Iterator<Item = usize>| {
@@ -157,6 +137,121 @@ pub(super) fn render(
         body.truncate(body.len() - parts.sep.len());
     }
     Some(body)
+}
+
+struct Group<'a> {
+    start: usize,
+    shape: Option<Majority<Pattern<'a>>>,
+}
+
+fn groups<'a>(
+    lines: &[&'a str],
+    show_filename: bool,
+    max_line_bytes: usize,
+    max_groups: usize,
+) -> Option<Vec<Group<'a>>> {
+    let mut seen = HashSet::new();
+    let mut groups: Vec<Group<'_>> = Vec::new();
+    let mut previous: Option<SampleRow<'_>> = None;
+    for (index, line) in lines.iter().enumerate() {
+        let row = SampleRow::parse(line, show_filename, max_line_bytes)?;
+        match previous {
+            Some(prior) if prior.path == row.path => {
+                if prior.number >= row.number {
+                    return None;
+                }
+            }
+            _ => {
+                // Each group needs at least one retained row. Bound bookkeeping
+                // by the display budget even before computing its exact cost.
+                if groups.len() == max_groups || !seen.insert(row.path) {
+                    return None;
+                }
+                groups.push(Group {
+                    start: index,
+                    shape: Some(Majority::default()),
+                });
+            }
+        }
+        // Keep one Boyer–Moore candidate per file while validating group order.
+        let candidate = &mut groups.last_mut()?.shape;
+        if let Some(majority) = candidate {
+            if let Some(shape) = Shape::parse(row.payload) {
+                majority.observe(shape.pattern);
+            } else {
+                *candidate = None;
+            }
+        }
+        previous = Some(row);
+    }
+    Some(groups)
+}
+
+fn stable_fields<'a>(
+    rows: impl Iterator<Item = Option<SampleRow<'a>>> + Clone,
+    row_count: usize,
+    pattern: Pattern<'a>,
+) -> Option<[Option<&'a str>; MAX_FIELDS]> {
+    let mut shape_count = 0;
+    let mut spellings = [Majority::default(); MAX_FIELDS];
+    for row in rows.clone() {
+        let shape = Shape::parse(row?.payload)?;
+        if shape.pattern == pattern {
+            shape_count += 1;
+            for (state, value) in spellings.iter_mut().zip(shape.values) {
+                state.observe(value);
+            }
+        }
+    }
+    if shape_count < ninety_percent(row_count) {
+        return None;
+    }
+    let mut counts = [0; MAX_FIELDS];
+    for row in rows {
+        let shape = Shape::parse(row?.payload)?;
+        if shape.pattern == pattern {
+            for (i, value) in shape.values.into_iter().enumerate() {
+                counts[i] += usize::from(spellings[i].candidate == Some(value));
+            }
+        }
+    }
+    Some(std::array::from_fn(|i| {
+        spellings[i]
+            .candidate
+            .filter(|_| counts[i] >= ninety_percent(shape_count))
+    }))
+}
+
+#[derive(Default)]
+struct Selection {
+    indices: Vec<usize>,
+    bytes: usize,
+    rendered: usize,
+}
+
+impl Selection {
+    fn keep(
+        &mut self,
+        index: usize,
+        parts: &budget::Parts<'_>,
+        max_lines: usize,
+        max_bytes: usize,
+    ) -> Option<()> {
+        if let Some(&previous) = self.indices.last() {
+            let gap = index - previous - 1;
+            if gap > 0 {
+                self.rendered += 1;
+                self.bytes += sample_marker(gap).len() + parts.sep.len();
+            }
+        }
+        self.rendered += 1;
+        self.bytes += parts.lines[index].len() + parts.sep.len();
+        if self.rendered > max_lines || self.bytes > max_bytes {
+            return None;
+        }
+        self.indices.push(index);
+        Some(())
+    }
 }
 
 fn sample_marker(omitted: usize) -> String {
@@ -441,5 +536,59 @@ mod tests {
         }
         assert!(sample(listings(30)).is_some());
         assert!(sample(listings(31)).is_none());
+    }
+
+    #[test]
+    fn small_file_is_evidence_even_without_large_file_changes() {
+        let listing = |path, range: std::ops::RangeInclusive<usize>| {
+            range.map(move |i| format!("{path}:{i}:job slot={} state=ready\n", i % 29))
+        };
+        let shown = sample(
+            listing("alpha", 1..=450)
+                .chain((1..=2).map(|i| format!("notes:{i}:task {i} acknowledged\n")))
+                .chain(listing("omega", 1..=450)),
+        )
+        .unwrap();
+        assert!(shown.contains("notes:1:task 1 acknowledged\nnotes:2:task 2 acknowledged\n"));
+        assert!(shown.contains("alpha:450:job slot=15 state=ready\n"));
+        assert!(shown.contains("omega:1:job slot=1 state=ready\n"));
+    }
+
+    #[test]
+    fn multi_file_sample_rejects_unsafe_boundaries_and_overflow() {
+        let leading = || (1..=400).map(|i| format!("alpha:{i}:job cost={} state=ready\n", i * i));
+        for invalid in [
+            vec!["beta:1:note\n", "alpha:401:reentered\n"],
+            vec!["sparse:1:note\n", "beta:8:note\n", "beta:7:out of order\n"],
+            vec!["sparse:1:note\n", "beta:123:part:6:ambiguous\n"],
+        ] {
+            assert!(sample(leading().chain(invalid.into_iter().map(str::to_owned))).is_none());
+        }
+        assert!(sample(
+            leading()
+                .chain((1..=31).map(|i| { format!("small-file-{i}:1:{}\n", "note ".repeat(25)) }))
+        )
+        .is_none());
+        assert!(
+            sample(leading().chain((1..=199).map(|i| format!("small-{i:02x}:1:x\n")))).is_none()
+        );
+    }
+
+    #[test]
+    fn affordable_heterogeneous_file_is_kept_in_full() {
+        let leading = (1..=400).map(|i| {
+            let level = if i == 195 { 31 } else { 16 };
+            format!("alpha:{i}:job cost={} level={level}\n", i * i)
+        });
+        let mixed: Vec<_> = ["added", "updated", "removed"]
+            .into_iter()
+            .cycle()
+            .take(15)
+            .enumerate()
+            .map(|(index, event)| format!("mixed:{}:job {event}\n", index + 1))
+            .collect();
+        let shown = sample(leading.chain(mixed.iter().cloned())).unwrap();
+        assert!(shown.contains("alpha:195:job cost=38025 level=31\n"));
+        assert!(shown.contains(&mixed.concat()));
     }
 }

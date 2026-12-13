@@ -53,7 +53,7 @@ This two-file fixture filters from 357 bytes to 92. A fresh checkout has no chan
 
 Try `esuna cargo test`. Built-in filters cover Git, tests, builds, linters, and search. See the [filter guide](docs/FILTERS.md).
 
-For numbered `rg` results, try `ESUNA_SEARCH_RUNS=1 esuna rg -n pattern src` for predictable runs or `ESUNA_SEARCH_RUNS=sample esuna rg -n pattern build.log` for irregular listings. See the [search preview guide](docs/REFERENCE.md#optional-numbered-search-preview).
+For numbered `rg` results, try `ESUNA_SEARCH_RUNS=1 esuna rg -n pattern src` for predictable runs or `ESUNA_SEARCH_RUNS=sample esuna rg -n pattern logs/*.log` for irregular listings across files. See the [search preview guide](docs/REFERENCE.md#optional-numbered-search-preview).
 
 ## Why use it
 
