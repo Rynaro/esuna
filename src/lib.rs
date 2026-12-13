@@ -130,12 +130,17 @@ fn cmd_rewrite(args: &[String]) -> i32 {
     }
 }
 
+const RECALL_SLICE_USAGE: &str = "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE | --fixed-strings LITERAL [--max-bytes N]]";
+const RECALL_LITERAL_BYTES: usize = 4000;
+
 fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let mut list = false;
     let mut json = false;
     let mut do_prune = false;
     let mut id: Option<&str> = None;
     let mut slice: Option<RecallSlice> = None;
+    let mut literal = None;
+    let mut max_bytes = None;
     let mut index = 0usize;
     while index < args.len() {
         let arg = &args[index];
@@ -166,13 +171,26 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
                 let re = regex::Regex::new(spec).map_err(|err| format!("invalid regex: {err}"))?;
                 set_slice(&mut slice, RecallSlice::Grep(re))?;
             }
+            "--fixed-strings" => {
+                index += 1;
+                let term = args.get(index).ok_or("usage: --fixed-strings LITERAL")?;
+                if literal.is_some() || term.is_empty() || term.contains(['\r', '\n']) {
+                    return Err("usage: --fixed-strings LITERAL".into());
+                }
+                literal = Some(term.as_str());
+            }
+            "--max-bytes" => {
+                index += 1;
+                if max_bytes.is_some() {
+                    return Err("usage: --max-bytes N".into());
+                }
+                let value = args.get(index).ok_or("usage: --max-bytes N")?;
+                max_bytes = Some(parse_count("--max-bytes", value)?);
+            }
             other if other.starts_with('-') => return Err(format!("unknown flag {other}")),
             other => {
                 if id.is_some() {
-                    return Err(
-                        "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE]"
-                            .into(),
-                    );
+                    return Err(RECALL_SLICE_USAGE.into());
                 }
                 id = Some(other);
             }
@@ -182,11 +200,11 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     if json && !list {
         return Err("usage: esuna recall --list [--json]".into());
     }
-    if slice.is_some() && list {
-        return Err(
-            "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE]"
-                .into(),
-        );
+    if (list && (slice.is_some() || literal.is_some())) || (slice.is_some() && literal.is_some()) {
+        return Err(RECALL_SLICE_USAGE.into());
+    }
+    if max_bytes.is_some() && literal.is_none() {
+        return Err("--max-bytes requires --fixed-strings".into());
     }
     let dir = recall_dir();
     if do_prune {
@@ -202,6 +220,14 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let id = id.ok_or("usage: esuna recall <hash|prefix|path>")?;
     let path = resolve(&dir, id)?;
     let bytes = read_archive(&path)?;
+    if let Some(literal) = literal {
+        return recall_literal(
+            &path,
+            &bytes,
+            literal,
+            max_bytes.unwrap_or(RECALL_LITERAL_BYTES),
+        );
+    }
     let mut stdout = std::io::stdout().lock();
     use std::io::Write;
     if let Some(slice) = slice {
@@ -225,6 +251,67 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+fn recall_literal(
+    path: &std::path::Path,
+    bytes: &[u8],
+    literal: &str,
+    max_bytes: usize,
+) -> Result<i32, String> {
+    use std::io::Write;
+
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| "literal recall requires a UTF-8 text archive")?;
+    if text.contains('\0') {
+        return Err("literal recall requires a text archive without NUL bytes".into());
+    }
+
+    let mut remaining = max_bytes;
+    let mut omitted = None;
+    {
+        let mut stdout = std::io::stdout().lock();
+        for (index, piece) in text.split_inclusive('\n').enumerate() {
+            if !piece.contains(literal) {
+                continue;
+            }
+            if piece.len() > remaining {
+                omitted.get_or_insert(index + 1);
+                continue;
+            }
+            stdout
+                .write_all(piece.as_bytes())
+                .map_err(|err| err.to_string())?;
+            remaining -= piece.len();
+        }
+        stdout.flush().map_err(|err| err.to_string())?;
+    }
+    if let Some(row) = omitted {
+        let guidance = format!("esuna: matching lines omitted. Use --lines {row}:{row} to read the first omitted archive line.\n");
+        let short = "esuna: matching lines omitted\n";
+        let hint = [guidance.as_str(), short]
+            .into_iter()
+            .find(|hint| hint.len() <= remaining);
+        if let Some(hint) = hint {
+            std::io::stderr()
+                .lock()
+                .write_all(hint.as_bytes())
+                .map_err(|err| err.to_string())?;
+        }
+    }
+    let delivered = remaining < max_bytes;
+    if delivered {
+        if let Some(hash) = recall::archive_hash(path) {
+            history::record_recall(&hash, "lines");
+        }
+    }
+    Ok(if omitted.is_some() {
+        3
+    } else if delivered {
+        0
+    } else {
+        1
+    })
+}
+
 enum RecallSlice {
     Lines { start: usize, end: usize },
     Head(usize),
@@ -234,10 +321,7 @@ enum RecallSlice {
 
 fn set_slice(slot: &mut Option<RecallSlice>, next: RecallSlice) -> Result<(), String> {
     if slot.is_some() {
-        return Err(
-            "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE]"
-                .into(),
-        );
+        return Err(RECALL_SLICE_USAGE.into());
     }
     *slot = Some(next);
     Ok(())
@@ -455,6 +539,9 @@ esuna {version} — filter agent command output
                                  --head N          print the first N lines
                                  --tail N          print the last N lines
                                  --grep RE         print lines matching RE
+                                 --fixed-strings LITERAL
+                                                   print matching whole lines
+                                 --max-bytes N     limit literal lookup output (default 4000)
   esuna query <hash|prefix> <terms...>
                                  search an overflow index
                                  --limit 5 --context 2 --max-bytes 4000
