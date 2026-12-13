@@ -1,4 +1,5 @@
 use crate::calibrate;
+use crate::init::Agent;
 
 const USAGE: &str = "usage: esuna calibrate [--since 30d] [--min-runs 20] [--threshold 0.15] [--json] [--apply] [--reset]";
 
@@ -60,17 +61,38 @@ pub fn cmd_calibrate(args: &[String]) -> Result<i32, String> {
 }
 
 pub fn cmd_doctor(args: &[String]) -> Result<i32, String> {
-    for arg in args {
-        if arg == "--" {
-            continue;
+    const USAGE: &str =
+        "usage: esuna doctor [--json] [--agent claude|cursor|codex|opencode|all] [--check]";
+    let mut json = false;
+    let mut check = false;
+    let mut agent = None;
+    let mut args = args.iter().map(String::as_str);
+    while let Some(arg) = args.next() {
+        match arg {
+            "--" => {}
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(0);
+            }
+            "--json" => json = true,
+            "--check" => check = true,
+            "--agent" => agent = Agent::parse(args.next().ok_or(USAGE)?)?,
+            arg if arg.starts_with("--agent=") => agent = Agent::parse(&arg["--agent=".len()..])?,
+            other if other.starts_with('-') => return Err(format!("unknown flag {other}")),
+            other => return Err(format!("unexpected argument {other}")),
         }
-        if arg.starts_with('-') {
-            return Err(format!("unknown flag {arg}"));
-        }
-        return Err(format!("unexpected argument {arg}"));
     }
-    print!("{}", calibrate::render_doctor());
-    Ok(0)
+    let cwd = std::env::current_dir().map_err(|err| err.to_string())?;
+    let report = calibrate::doctor(&cwd, agent);
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&report).map_err(|err| err.to_string())?
+        );
+    } else {
+        print!("{}", calibrate::render_doctor(&report, &cwd));
+    }
+    Ok(i32::from(check && !report.ready))
 }
 
 fn parse_u64(flag: &str, value: &str) -> Result<u64, String> {

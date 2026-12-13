@@ -575,7 +575,8 @@ esuna {version} — filter agent command output
   esuna calibrate [--since 30d] [--min-runs 20] [--threshold 0.15]
                                  dry-run; --apply writes calibration; --reset deletes it
                                  --json
-  esuna doctor                   binary, hooks, trust, database, recall, calibration
+  esuna doctor [--json] [--agent NAME] [--check]
+                                 inspect hook setup, trust, database, recall, calibration
 
 ESUNA_DISABLED=1 skips command wrapping and output filtering.
 ESUNA_CARGO_LIVE_STDERR=1 forwards stderr live for direct built-in cargo test runs.
