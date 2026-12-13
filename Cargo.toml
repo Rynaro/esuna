@@ -19,6 +19,7 @@ path = "src/main.rs"
 
 [dependencies]
 aho-corasick = "1"
+base64 = "0.22"
 flate2 = "1"
 regex = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }

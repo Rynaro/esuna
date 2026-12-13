@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use esuna::{prune, read_archive, store_with, RecallPolicy};
 use std::fs;
 use std::path::Path;
@@ -307,7 +308,7 @@ fn next_cursor(output: &std::process::Output) -> &str {
         .filter(|value| {
             value
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'.')
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
         })
         .expect("expected a shell-safe continuation cursor")
 }
@@ -326,7 +327,7 @@ fn literal_pages_preserve_order_duplicates_and_line_endings() {
         let mut args = vec![
             "abcdefab",
             "--max-bytes",
-            "128",
+            "110",
             "--fixed-strings",
             "job=π",
             "--fixed-strings",
@@ -342,7 +343,7 @@ fn literal_pages_preserve_order_duplicates_and_line_endings() {
         pages += 1;
         assert!(pages <= 4, "cursor must progress");
         assert!(!output.stdout.is_empty());
-        assert!(output.stdout.len() + output.stderr.len() <= 128);
+        assert!(output.stdout.len() + output.stderr.len() <= 110);
         received.extend_from_slice(&output.stdout);
         if output.status.success() {
             assert!(output.stderr.is_empty());
@@ -381,6 +382,36 @@ fn literal_page_uses_the_full_cap_when_every_match_fits() {
         assert_eq!(output.stdout, expected);
         assert!(output.stderr.is_empty());
     }
+}
+
+#[test]
+fn literal_page_fits_two_109_byte_rows_and_its_cursor() {
+    let line = format!("hit {}\n", "x".repeat(104));
+    let archive = LiteralArchive::new(line.repeat(3).as_bytes());
+    let first = archive.recall(&[
+        "abcdefab",
+        "--page",
+        "--fixed-strings",
+        "hit",
+        "--max-bytes",
+        "256",
+    ]);
+    assert_eq!(first.stdout, line.repeat(2).as_bytes());
+    assert_eq!(first.stdout.len() + first.stderr.len(), 256);
+    let token = next_cursor(&first);
+    assert_eq!(token.len(), 28);
+    let last = archive.recall(&[
+        "abcdefab",
+        "--cursor",
+        token,
+        "--fixed-strings",
+        "hit",
+        "--max-bytes",
+        "256",
+    ]);
+    assert_eq!(last.status.code(), Some(0));
+    assert_eq!(last.stdout, line.as_bytes());
+    assert!(last.stderr.is_empty());
 }
 
 #[test]
@@ -448,10 +479,16 @@ fn literal_cursor_binds_decoded_bytes_and_literals() {
         assert_eq!(wrong.status.code(), Some(1));
         assert!(wrong.stdout.is_empty() && !wrong.stderr.is_empty());
     }
-    let forged = format!("1.0000000000000001.{}", token.rsplit_once('.').unwrap().1);
-    let bad_offset = archive.recall(&[source, "--cursor", &forged, "--fixed-strings", "match"]);
-    assert_eq!(bad_offset.status.code(), Some(1));
-    assert!(bad_offset.stdout.is_empty() && !bad_offset.stderr.is_empty());
+    let decoded = URL_SAFE_NO_PAD.decode(token).unwrap();
+    let boundary = contents.find("ignored\n").unwrap() as u32;
+    for mutate in [1, boundary] {
+        let mut raw = decoded.clone();
+        raw[1..5].copy_from_slice(&mutate.to_be_bytes());
+        let forged = URL_SAFE_NO_PAD.encode(raw);
+        let bad_offset = archive.recall(&[source, "--cursor", &forged, "--fixed-strings", "match"]);
+        assert_eq!(bad_offset.status.code(), Some(1));
+        assert!(bad_offset.stdout.is_empty() && !bad_offset.stderr.is_empty());
+    }
     fs::write(source, contents.replace("ignored", "changed")).unwrap();
     let stale = archive.recall(&[source, "--cursor", token, "--fixed-strings", "match"]);
     assert_eq!(stale.status.code(), Some(1));
