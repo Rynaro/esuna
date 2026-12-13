@@ -1,7 +1,10 @@
-use crate::records::{read_input, PageMetadata, RowPage};
+use crate::records::{read_input, validate_json, PageMetadata, RowPage};
+use serde::de::{value::MapAccessDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::collections::HashMap;
+use std::fmt;
+use std::marker::PhantomData;
 
 const USAGE: &str = "\
 usage: esuna diagnostics --format cargo|ruff|eslint [FILE|- | --archive REF]
@@ -171,15 +174,16 @@ pub(crate) fn run(args: &[String]) -> Result<i32, String> {
     }
     let opts = Options::parse(args)?;
     let data = read_input(opts.file, opts.archive)?;
+    let text = std::str::from_utf8(&data).map_err(|_| "diagnostics input must be valid UTF-8")?;
     let mut findings = Findings::default();
     let build_success = match opts.format {
-        Format::Cargo => read_cargo(&data, &mut findings)?,
+        Format::Cargo => read_cargo(text, &mut findings)?,
         Format::Ruff => {
-            read_ruff(&data, &mut findings)?;
+            read_ruff(text, &mut findings)?;
             None
         }
         Format::Eslint => {
-            read_eslint(&data, &mut findings)?;
+            read_eslint(text, &mut findings)?;
             None
         }
     };
@@ -223,6 +227,30 @@ pub(crate) fn run(args: &[String]) -> Result<i32, String> {
     })
 }
 
+// Serde's default struct deserializer also accepts positional arrays.
+// The supported producer formats use named object fields.
+struct Object<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectVisitor<T>(PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
+            type Value = Object<T>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a diagnostic object")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+
+        deserializer.deserialize_map(ObjectVisitor(PhantomData))
+    }
+}
+
 #[derive(Deserialize)]
 struct CargoEvent<'a> {
     reason: String,
@@ -234,9 +262,9 @@ struct CargoEvent<'a> {
 #[derive(Deserialize)]
 struct CompilerMessage {
     level: String,
-    code: Option<CompilerCode>,
+    code: Option<Object<CompilerCode>>,
     message: String,
-    spans: Vec<CompilerSpan>,
+    spans: Vec<Object<CompilerSpan>>,
 }
 
 #[derive(Deserialize)]
@@ -252,14 +280,16 @@ struct CompilerSpan {
     is_primary: bool,
 }
 
-fn read_cargo(data: &[u8], findings: &mut Findings) -> Result<Option<bool>, String> {
+fn read_cargo(text: &str, findings: &mut Findings) -> Result<Option<bool>, String> {
     let mut success = None;
-    for (line, payload) in data.split(|byte| *byte == b'\n').enumerate() {
-        if payload.iter().all(u8::is_ascii_whitespace) {
+    for (line, payload) in text.lines().enumerate() {
+        if payload.trim_matches([' ', '\t', '\r']).is_empty() {
             continue;
         }
         let invalid = || format!("invalid Cargo diagnostic input on line {}", line + 1);
-        let event: CargoEvent<'_> = serde_json::from_slice(payload).map_err(|_| invalid())?;
+        let raw = validate_json(payload).map_err(|_| invalid())?;
+        let Object(event): Object<CargoEvent<'_>> =
+            serde_json::from_str(raw.get()).map_err(|_| invalid())?;
         match event.reason.as_str() {
             "build-finished" if success.is_none() => {
                 success = Some(event.success.ok_or_else(invalid)?);
@@ -270,16 +300,20 @@ fn read_cargo(data: &[u8], findings: &mut Findings) -> Result<Option<bool>, Stri
             _ => return Err(invalid()),
         }
         let raw = event.message.ok_or_else(invalid)?;
-        let message: CompilerMessage = serde_json::from_str(raw.get()).map_err(|_| invalid())?;
+        let Object(message): Object<CompilerMessage> =
+            serde_json::from_str(raw.get()).map_err(|_| invalid())?;
         let severity = match message.level.as_str() {
             "error" | "error: internal compiler error" => Severity::Error,
             "warning" => Severity::Warning,
             "note" | "help" | "failure-note" => continue,
             _ => return Err(invalid()),
         };
-        let primary_span = message.spans.into_iter().find(|span| span.is_primary);
+        let primary_span = message
+            .spans
+            .into_iter()
+            .find(|Object(span)| span.is_primary);
         let (path, line, column) = match primary_span {
-            Some(span) => (
+            Some(Object(span)) => (
                 Some(findings.path(span.file_name)),
                 Some(span.line_start),
                 Some(span.column_start),
@@ -288,7 +322,7 @@ fn read_cargo(data: &[u8], findings: &mut Findings) -> Result<Option<bool>, Stri
         };
         findings.record(Finding {
             severity,
-            code: message.code.map(|code| code.code),
+            code: message.code.map(|Object(code)| code.code),
             message: message.message,
             path,
             line,
@@ -301,7 +335,7 @@ fn read_cargo(data: &[u8], findings: &mut Findings) -> Result<Option<bool>, Stri
 #[derive(Deserialize)]
 struct RuffFinding {
     filename: String,
-    location: RuffLocation,
+    location: Object<RuffLocation>,
     code: Option<String>,
     message: String,
 }
@@ -312,23 +346,25 @@ struct RuffLocation {
     column: u64,
 }
 
-fn read_ruff(data: &[u8], findings: &mut Findings) -> Result<(), String> {
-    let input: Vec<RuffFinding> = serde_json::from_slice(data).map_err(|err| {
+fn read_ruff(text: &str, findings: &mut Findings) -> Result<(), String> {
+    let raw = validate_json(text).map_err(|_| "invalid Ruff diagnostic JSON")?;
+    let input: Vec<Object<RuffFinding>> = serde_json::from_str(raw.get()).map_err(|err| {
         format!(
             "invalid Ruff diagnostic input at line {}, column {}",
             err.line(),
             err.column()
         )
     })?;
-    for finding in input {
+    for Object(finding) in input {
+        let Object(location) = finding.location;
         let path = findings.path(finding.filename);
         findings.record(Finding {
             severity: Severity::Finding,
             code: finding.code,
             message: finding.message,
             path: Some(path),
-            line: Some(finding.location.row),
-            column: Some(finding.location.column),
+            line: Some(location.row),
+            column: Some(location.column),
         });
     }
     Ok(())
@@ -338,7 +374,7 @@ fn read_ruff(data: &[u8], findings: &mut Findings) -> Result<(), String> {
 #[serde(rename_all = "camelCase")]
 struct EslintFile {
     file_path: String,
-    messages: Vec<EslintMessage>,
+    messages: Vec<Object<EslintMessage>>,
 }
 
 #[derive(Deserialize)]
@@ -351,17 +387,18 @@ struct EslintMessage {
     column: Option<u64>,
 }
 
-fn read_eslint(data: &[u8], findings: &mut Findings) -> Result<(), String> {
-    let files: Vec<EslintFile> = serde_json::from_slice(data).map_err(|err| {
+fn read_eslint(text: &str, findings: &mut Findings) -> Result<(), String> {
+    let raw = validate_json(text).map_err(|_| "invalid ESLint diagnostic JSON")?;
+    let files: Vec<Object<EslintFile>> = serde_json::from_str(raw.get()).map_err(|err| {
         format!(
             "invalid ESLint diagnostic input at line {}, column {}",
             err.line(),
             err.column()
         )
     })?;
-    for (file_index, file) in files.into_iter().enumerate() {
+    for (file_index, Object(file)) in files.into_iter().enumerate() {
         let path = findings.path(file.file_path);
-        for (index, message) in file.messages.into_iter().enumerate() {
+        for (index, Object(message)) in file.messages.into_iter().enumerate() {
             let severity = match message.severity {
                 1 => Severity::Warning,
                 2 => Severity::Error,

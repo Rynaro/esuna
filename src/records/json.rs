@@ -146,7 +146,7 @@ pub(super) fn whitespace(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
 }
 
-pub(super) fn validate(text: &str) -> Result<&RawValue, String> {
+pub(crate) fn validate(text: &str) -> Result<&RawValue, String> {
     let raw: &RawValue = serde_json::from_str(text).map_err(|err| err.to_string())?;
     // RawValue validates JSON grammar without converting numbers. Require valid
     // Unicode strings as well, so a result can be read by a normal JSON parser.

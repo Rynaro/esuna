@@ -305,6 +305,64 @@ fn malformed_or_wrong_shape_report_has_no_partial_output() {
 }
 
 #[test]
+fn positional_json_arrays_cannot_stand_in_for_diagnostic_objects() {
+    let temp = tempfile::tempdir().unwrap();
+    for (format, data) in [
+        ("cargo", r#"["build-finished",null,true]"#),
+        (
+            "cargo",
+            r#"{"reason":"compiler-message","message":["error",null,"test",[]]}"#,
+        ),
+        (
+            "cargo",
+            r#"{"reason":"compiler-message","message":{"level":"error","code":["E0308"],"message":"test","spans":[]}}"#,
+        ),
+        (
+            "cargo",
+            r#"{"reason":"compiler-message","message":{"level":"error","code":null,"message":"test","spans":[["main.rs",1,2,true]]}}"#,
+        ),
+        ("ruff", r#"[["f.py",{"row":2,"column":3},"X1","hello"]]"#),
+        (
+            "ruff",
+            r#"[{"filename":"f.py","location":[2,3],"code":"X1","message":"hello"}]"#,
+        ),
+        ("eslint", r#"[["file.js",[]]]"#),
+        (
+            "eslint",
+            r#"[{"filePath":"file.js","messages":[[2,null,"test",null,null]]}]"#,
+        ),
+    ] {
+        let out = input(temp.path(), &["--format", format], data.as_bytes());
+        assert_eq!(out.status.code(), Some(1), "{format}: {data}");
+        assert!(out.stdout.is_empty());
+        assert!(!out.stderr.is_empty());
+    }
+}
+
+#[test]
+fn ignored_fields_reject_malformed_json_strings_and_excessive_nesting() {
+    let temp = tempfile::tempdir().unwrap();
+    let cargo = b"{\"reason\":\"build-finished\",\"success\":true,\"unused\":\"\xff\"}";
+    let ruff =
+        br#"[{"filename":"file.py","location":{"row":1,"column":1},"message":"test","future":"\ud800"}]"#;
+    let eslint = format!(
+        r#"[{{"filePath":"file.js","messages":[],"ignored":{}0{}}}]"#,
+        "[".repeat(128),
+        "]".repeat(128)
+    );
+    for (format, data) in [
+        ("cargo", cargo.as_slice()),
+        ("ruff", ruff.as_slice()),
+        ("eslint", eslint.as_bytes()),
+    ] {
+        let out = input(temp.path(), &["--format", format], data);
+        assert_eq!(out.status.code(), Some(1), "{format}");
+        assert!(out.stdout.is_empty());
+        assert!(!out.stderr.is_empty());
+    }
+}
+
+#[test]
 fn cargo_finish_metadata_reports_build_failure_even_without_findings() {
     let temp = tempfile::tempdir().unwrap();
     let data = br#"{"reason":"build-script-executed"}
