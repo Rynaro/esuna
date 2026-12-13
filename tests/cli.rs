@@ -8,6 +8,210 @@ fn output(args: &[&str]) -> std::process::Output {
     esuna().args(args).output().expect("spawn esuna")
 }
 
+#[cfg(unix)]
+#[test]
+fn wrapped_command_preserves_binary_bytes_on_both_streams() {
+    let home = tempfile::tempdir().unwrap();
+    let filter = ansi_filter(home.path());
+    for (script, stdout, stderr) in [
+        (
+            r"printf 'before\377after\n'; printf '\033[31mtext\033[0m\n' >&2; exit 7",
+            &b"before\xffafter\n"[..],
+            &b"\x1b[31mtext\x1b[0m\n"[..],
+        ),
+        (
+            r"printf '\033[31mtext\033[0m\n'; printf 'before\377after\n' >&2; exit 7",
+            &b"\x1b[31mtext\x1b[0m\n"[..],
+            &b"before\xffafter\n"[..],
+        ),
+        (
+            r"printf 'before\000after\033[31m\n'; printf 'before\000after\033[0m\n' >&2; exit 7",
+            &b"before\0after\x1b[31m\n"[..],
+            &b"before\0after\x1b[0m\n"[..],
+        ),
+    ] {
+        let wrapped = isolated_execution(home.path(), &filter)
+            .args(["sh", "-c", script])
+            .output()
+            .unwrap();
+        assert_eq!(wrapped.status.code(), Some(7), "{script}");
+        assert_eq!(wrapped.stdout, stdout, "{script}");
+        assert_eq!(wrapped.stderr, stderr, "{script}");
+    }
+    assert!(!home.path().join("data/esuna.db").exists());
+    assert!(!home.path().join("recall").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn disabled_bypass_avoids_filters_and_keeps_status() {
+    let home = tempfile::tempdir().unwrap();
+    let filter = ansi_filter(home.path());
+    let child = [
+        "sh",
+        "-c",
+        r"printf '\033[31mplain stdout\033[0m\n'; printf '\033[31mplain stderr\033[0m\n' >&2; kill -TERM $$",
+    ];
+    let disabled = isolated_execution(home.path(), &filter)
+        .env("ESUNA_DISABLED", "1")
+        .args(child)
+        .output()
+        .unwrap();
+    assert_eq!(disabled.status.code(), Some(143), "{:?}", disabled.stderr);
+    assert_eq!(disabled.stdout, b"\x1b[31mplain stdout\x1b[0m\n");
+    assert_eq!(disabled.stderr, b"\x1b[31mplain stderr\x1b[0m\n");
+    assert!(!home.path().join("data/esuna.db").exists());
+    assert!(!home.path().join("recall").exists());
+
+    let wrapped = isolated_execution(home.path(), &filter)
+        .args(child)
+        .output()
+        .unwrap();
+    assert_eq!(wrapped.status.code(), Some(143));
+    assert_eq!(wrapped.stdout, b"plain stdout\n");
+    assert_eq!(wrapped.stderr, b"plain stderr\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn disabled_bypass_skips_archiving_lossy_text() {
+    let home = tempfile::tempdir().unwrap();
+    let filter = home.path().join("filter.toml");
+    std::fs::write(
+        &filter,
+        r#"schema_version = 2
+id = "archive-control"
+description = "Drop repetitive lines and archive the original."
+match = '^sh\b'
+tool = "sh"
+
+[[stage]]
+kind = "drop"
+patterns = ['^discard ']
+"#,
+    )
+    .unwrap();
+    let args = [
+        "sh",
+        "-c",
+        "n=0; while [ \"$n\" -lt 100 ]; do printf 'discard sample payload %d\n' \"$n\"; n=$((n+1)); done; printf 'final evidence\n'",
+    ];
+    let native = Command::new(args[0]).args(&args[1..]).output().unwrap();
+    let disabled = isolated_execution(home.path(), &filter)
+        .env("ESUNA_DISABLED", "1")
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(disabled.status.code(), native.status.code());
+    assert_eq!(disabled.stdout, native.stdout);
+    assert_eq!(disabled.stderr, native.stderr);
+    assert!(!home.path().join("data/esuna.db").exists());
+    assert!(!home.path().join("recall").exists());
+
+    let filtered = isolated_execution(home.path(), &filter)
+        .env("ESUNA_RECALL_MAX_ENTRY_BYTES", "32768")
+        .env("ESUNA_RECALL_MAX_BYTES", "32768")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(filtered.status.success(), "{:?}", filtered.stderr);
+    assert!(filtered.stdout.len() < native.stdout.len());
+    assert!(String::from_utf8(filtered.stdout)
+        .unwrap()
+        .contains("raw: "));
+    assert!(home.path().join("recall").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn disabled_rewrite_and_hook_leave_commands_unwrapped() {
+    for (args, status) in [
+        (&["rewrite", "--", "cat example.txt"][..], 1),
+        (&["hook", "opencode", "--", "cat example.txt"][..], 0),
+    ] {
+        let result = esuna()
+            .args(args)
+            .env("ESUNA_DISABLED", "1")
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(status));
+        assert!(result.stdout.is_empty(), "{:?}", result.stdout);
+        assert!(result.stderr.is_empty(), "{:?}", result.stderr);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn pipeline_bypass_feeds_original_bytes_to_the_existing_shaper() {
+    let home = tempfile::tempdir().unwrap();
+    let filter = ansi_filter(home.path());
+    for (disabled, script, expected) in [
+        (
+            "0",
+            r"printf 'before\377after\nignored\n'",
+            &b"before\xffafter\n"[..],
+        ),
+        (
+            "1",
+            r"printf '\033[31mfirst\033[0m\nignored\n'",
+            &b"\x1b[31mfirst\x1b[0m\n"[..],
+        ),
+    ] {
+        let result = isolated_execution(home.path(), &filter)
+            .env("ESUNA_DISABLED", disabled)
+            .env_remove("ESUNA_PIPE_STATUS")
+            .args([
+                "--then",
+                "head -1",
+                "sh",
+                "-c",
+                &format!("{script}; exit 7"),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(7));
+        assert_eq!(result.stdout, expected);
+        assert!(result.stderr.is_empty(), "{:?}", result.stderr);
+    }
+    assert!(!home.path().join("data/esuna.db").exists());
+    assert!(!home.path().join("recall").exists());
+}
+
+#[cfg(unix)]
+fn ansi_filter(home: &std::path::Path) -> std::path::PathBuf {
+    let filter = home.join("filter.toml");
+    std::fs::write(
+        &filter,
+        r#"schema_version = 2
+id = "ansi-control"
+description = "Strip ANSI from ordinary text."
+match = '^sh\b'
+tool = "sh"
+filter_stderr = true
+
+[[stage]]
+kind = "strip_ansi"
+"#,
+    )
+    .unwrap();
+    filter
+}
+
+#[cfg(unix)]
+fn isolated_execution(home: &std::path::Path, filters: &std::path::Path) -> Command {
+    let mut command = esuna();
+    command
+        .current_dir(home)
+        .env("HOME", home)
+        .env("ESUNA_DATA_DIR", home.join("data"))
+        .env("ESUNA_RECALL_DIR", home.join("recall"))
+        .env("ESUNA_NO_PROJECT_FILTERS", "1")
+        .env("ESUNA_HISTORY", "1")
+        .env("ESUNA_FILTERS", filters)
+        .env_remove("ESUNA_DISABLED");
+    command
+}
+
 #[test]
 fn rewrite_wraps_a_chain_and_defers_a_pipe() {
     let wrapped = output(&["rewrite", "--", "cargo test && git status"]);

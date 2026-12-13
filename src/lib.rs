@@ -113,6 +113,9 @@ fn cmd_then(args: &[String]) -> i32 {
 }
 
 fn cmd_rewrite(args: &[String]) -> i32 {
+    if config::disabled() {
+        return 1;
+    }
     let command = command_text(args);
     match rewrite(&command, &load_filters()) {
         Some(rewritten) => {
@@ -344,6 +347,9 @@ fn cmd_hook(args: &[String]) -> Result<i32, String> {
         .first()
         .filter(|a| *a != "--")
         .ok_or_else(|| "usage: esuna hook <claude|cursor|codex|opencode>".to_string())?;
+    if config::disabled() {
+        return Ok(0);
+    }
     let command_arg = command_text(if args.len() > 1 { &args[1..] } else { &[] });
     let mut stdin = String::new();
     if command_arg.is_empty() {
@@ -474,7 +480,7 @@ esuna {version} — filter agent command output
                                  --json
   esuna doctor                   binary, hooks, trust, database, recall, calibration
 
-ESUNA_DISABLED=1 on a command skips wrapping.
+ESUNA_DISABLED=1 skips command wrapping and output filtering.
 ESUNA_RECALL_DIR sets the archive directory.
 ESUNA_DATA_DIR sets the history directory. ESUNA_HISTORY=0 writes no database.
 ESUNA_PIPE_STATUS=shell keeps the shaper exit code. The default reports a non-zero tool status.

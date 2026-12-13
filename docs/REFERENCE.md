@@ -6,9 +6,9 @@ This page covers details for people configuring Esuna, reviewing its data handli
 
 | Command | Use |
 |---|---|
-| `esuna <tool> [args...]` | Run the real tool and present filtered stdout |
+| `esuna <tool> [args...]` | Run the real tool and present filtered stdout. If either captured stream contains invalid UTF-8 or NUL, both streams pass through unchanged and are not stored |
 | `esuna rewrite -- <command>` | Print a rewritten command for a host to execute |
-| `esuna --then '<shaper>' [--] <tool> [args...]` | Filter a tool, then apply `head`, `tail`, or `grep` to stdout |
+| `esuna --then '<shaper>' [--] <tool> [args...]` | Run a tool, then apply `head`, `tail`, or `grep` to stdout. The shaper still runs when output filtering is disabled or unsafe |
 | `esuna recall <hash\|prefix\|path>` | Read archived output. Supports `--list [--json]`, `--prune`, `--lines A:B`, `--head N`, `--tail N`, and `--grep RE` |
 | `esuna query <hash\|prefix> <terms...>` | Search an available overflow index. Supports `--limit`, `--context`, `--max-bytes`, `--regex`, `--fts`, and `--json` |
 | `esuna trust [--path dir] [--yes]` | Approve project-local filters |
@@ -41,6 +41,8 @@ This prints `esuna cargo test && esuna git status` and exits **3** to indicate t
 
 Esuna leaves a command untouched when it would alter behavior, including a command with `ESUNA_DISABLED=1`, unsupported pipe consumers such as `wc`, or follow and watch flags (`-f`, `--follow`, `-w`, `--watch`). Those flags are checked as words, so `docker build -f`, `git diff -w`, and `rg -w` also stay unwrapped. A pipe is only eligible for a single `head`, `tail`, or `grep` shaper and a matching tool. `grep` is wrapped only when that filter cannot drop lines. A segment followed by `&&` or `||` stays untouched when wrapping it could change failure control flow. `PIPESTATUS` or an earlier `set -o pipefail` leaves the whole command untouched.
 
+Set `ESUNA_DISABLED=1` in Esuna's environment to run a direct `esuna <tool>` invocation without filtering, history, or archiving. The original stdout, stderr, and child status pass through. Direct CLI execution also accepts `ESUNA_DISABLED=true`. The value `1` disables command rewriting and hooks. An inline assignment such as `ESUNA_DISABLED=1 cargo test` is left unwrapped by `esuna rewrite`. With `--then`, the selected shaper still processes the original stdout and the configured pipeline status rule still applies.
+
 An environment prefix on a command can still be rewritten with this command.
 
 ```sh
@@ -54,7 +56,7 @@ This prints `env FOO=1 esuna cargo test`.
 | Code | Meaning |
 |---|---|
 | **0** | Help or version, successful hook, passing `filters test`, or an `eval` result that is ok, not recorded, or inconclusive |
-| **1** | `rewrite` left the command untouched, filter tests failed, evaluation found a fidelity violation, dispatch error, or project filter is untrusted |
+| **1** | `rewrite` left the command untouched, a capped query could not fit a matching result, filter tests failed, evaluation found a fidelity violation, dispatch error, or project filter is untrusted |
 | **2** | Required command is missing, the `--then` shaper is unsupported, or evaluation found a configured regression |
 | **3** | `rewrite` produced a rewritten command |
 | **127** | Child process could not be spawned |
@@ -73,7 +75,7 @@ When Esuna stores a shortened result, it writes an archive and appends a pointer
 
 The default archive directory is `$HOME/.local/share/esuna/recall`, or `.esuna/recall` when `HOME` is unset. Set `ESUNA_RECALL_DIR` to choose another location. The default limits are 256 MiB total, 32 MiB uncompressed per entry, and 14 days. Esuna compresses archives by default, redacts common secret formats on a best-effort basis, and prunes expired then oldest entries when needed to stay within the size cap. Redaction applies only to stored archives. A recovered redacted archive can differ from the original command output. Set `ESUNA_RECALL_REDACT=0` to store without redaction.
 
-Large archives and output with omitted lines can be searched with `esuna query`. Esuna indexes a redacted archive when the original or archive is at least 12,288 bytes, or when the displayed output omitted lines. Indexing is best-effort. If the database is unavailable, the command status remains unchanged and the archive can still be read with `esuna recall`. Search terms are quoted by default for FTS. `--fts` passes raw FTS5 syntax, and `--regex` searches chunks with a regular expression. Query defaults are 5 results, 2 context lines, and 4,000 output bytes.
+Large archives and output with omitted lines can be searched with `esuna query`. Esuna indexes a redacted archive when the original or archive is at least 12,288 bytes, or when the displayed output omitted lines. Indexing is best-effort. If the database is unavailable, the command status remains unchanged and the archive can still be read with `esuna recall`. Search terms are quoted by default for FTS. `--fts` passes raw FTS5 syntax, and `--regex` searches chunks with a regular expression. Query defaults are 5 results, 2 context lines, and 4,000 output bytes. The byte cap includes the complete rendered response. When a hit needs a shorter preview, Esuna keeps whole matching lines before optional context and reports their line range. If no complete matching line fits, the command exits 1 and writes a bounded recovery hint to stderr when space permits. Very small caps can leave no room for that hint. Successful JSON output remains valid, including empty results and `--limit 0`, when the result fits the cap.
 
 The examples use an illustrative hash prefix. Replace it with your own hash prefix for `esuna query` or `esuna recall`. The `esuna recall` command also accepts the path printed after `raw:` in your command output.
 
@@ -105,7 +107,7 @@ Environment variables override settings in user configuration.
 
 | Variable or path | Purpose |
 |---|---|
-| `ESUNA_DISABLED=1` | Skip command wrapping in rewrite and hooks |
+| `ESUNA_DISABLED=1` | Direct Esuna execution passes through original output and status without filtering, history, or archive writes. Disables command rewriting and hooks. Direct CLI execution also accepts `true`. |
 | `ESUNA_RECALL_DIR` | Choose the recall archive directory |
 | `ESUNA_RECALL_MAX_BYTES` | Total archive limit, default 256 MiB |
 | `ESUNA_RECALL_MAX_ENTRY_BYTES` | Maximum uncompressed entry, default 32 MiB |

@@ -1,5 +1,5 @@
 use crate::collapse;
-use crate::filters::load_filters;
+use crate::filters::{load_filters, Filter};
 use crate::history::{self, RunRecord};
 use crate::pipe::parse_shaper;
 use crate::recall::archive_hash;
@@ -15,6 +15,9 @@ pub fn execute(argv: &[&str]) -> i32 {
         eprintln!("esuna: missing command");
         return 2;
     }
+    if crate::config::disabled() {
+        return passthrough(argv);
+    }
     let started = Instant::now();
     let command = argv.join(" ");
     let filters = load_filters();
@@ -29,23 +32,26 @@ pub fn execute(argv: &[&str]) -> i32 {
         Err(code) => return code,
     };
     let code = exit_code(output.status);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let Some((stdout, stderr)) = text_streams(&output) else {
+        let _ = io::stdout().write_all(&output.stdout);
+        let _ = io::stderr().write_all(&output.stderr);
+        return code;
+    };
     let dir = recall_dir();
     let ctx = Ctx::new(&command, code);
-    let shown_out = present(filter, &stdout, &ctx, Some(&dir));
+    let shown_out = present(filter, stdout, &ctx, Some(&dir));
     let _ = write!(io::stdout(), "{}", shown_out.text);
-    let mut stats = stream_stats(&stdout, &shown_out);
+    let mut stats = stream_stats(stdout, &shown_out);
     if filter.filter_stderr {
         let mut err_ctx = Ctx::new(&command, code);
         err_ctx.allow_collapse = false;
-        let shown_err = present(filter, &stderr, &err_ctx, Some(&dir));
+        let shown_err = present(filter, stderr, &err_ctx, Some(&dir));
         let _ = write!(io::stderr(), "{}", shown_err.text);
-        stats.add(&stream_stats(&stderr, &shown_err));
+        stats.add(&stream_stats(stderr, &shown_err));
     } else {
         let _ = io::stderr().write_all(&output.stderr);
     }
-    remember(started, argv, &filter.id, code, &stats, &stdout, &shown_out);
+    remember(started, argv, &filter.id, code, &stats, stdout, &shown_out);
     code
 }
 
@@ -65,43 +71,37 @@ pub fn execute_piped(shaper: &str, argv: &[&str]) -> i32 {
         return 2;
     }
     let command = argv.join(" ");
-    let filters = load_filters();
-    let filter = filters
-        .iter()
-        .find(|filter| filter.pattern.is_match(&command));
+    let filters = (!crate::config::disabled()).then(load_filters);
+    let filter = filters.as_ref().and_then(|filters| {
+        filters
+            .iter()
+            .find(|filter| filter.pattern.is_match(&command))
+    });
     let output = match capture(argv) {
         Ok(output) => output,
         Err(code) => return code,
     };
     let stage = exit_code(output.status);
-    let grep = shaper.is_grep();
-    let filter_stdout = filter
-        .as_ref()
-        .is_some_and(|item| !grep || item.pipe_lossless_only());
-    let dir = recall_dir();
-    let ctx = Ctx::with_pipe(&command, stage, shaper.kind());
     let mut pointers = Vec::new();
-    let stdout_body = if filter_stdout {
-        let matched = filter.expect("stdout filter is present when filter_stdout is set");
-        let text = String::from_utf8_lossy(&output.stdout);
-        let shown = present(matched, &text, &ctx, Some(&dir));
-        if let Some(pointer) = shown.pointer {
-            pointers.push(pointer);
-        }
-        shown.text.into_bytes()
-    } else {
-        output.stdout
-    };
-    if let Some(filter) = filter.filter(|item| item.filter_stderr) {
-        let text = String::from_utf8_lossy(&output.stderr);
-        let shown = present(filter, &text, &ctx, Some(&dir));
-        if let Some(pointer) = shown.pointer {
-            pointers.push(pointer);
-        }
-        let _ = io::stderr().write_all(shown.text.as_bytes());
-    } else {
-        let _ = io::stderr().write_all(&output.stderr);
-    }
+    let presented = filter
+        .zip(text_streams(&output))
+        .map(|(filter, (stdout, stderr))| {
+            let dir = recall_dir();
+            let ctx = Ctx::with_pipe(&command, stage, shaper.kind());
+            let mut filter_stream = |text| pipe_stream(filter, text, &ctx, &dir, &mut pointers);
+            let stdout =
+                (!shaper.is_grep() || filter.pipe_lossless_only()).then(|| filter_stream(stdout));
+            let stderr = filter.filter_stderr.then(|| filter_stream(stderr));
+            (stdout, stderr)
+        });
+    let (stdout, stderr) = presented.unwrap_or_default();
+    let stdout_body = stdout
+        .as_deref()
+        .map_or(output.stdout.as_slice(), str::as_bytes);
+    let stderr_body = stderr
+        .as_deref()
+        .map_or(output.stderr.as_slice(), str::as_bytes);
+    let _ = io::stderr().write_all(stderr_body);
     let argv = shaper.argv();
     let mut child = match Command::new(&argv[0])
         .args(&argv[1..])
@@ -118,7 +118,7 @@ pub fn execute_piped(shaper: &str, argv: &[&str]) -> i32 {
         }
     };
     if let Some(stdin) = child.stdin.take() {
-        feed_stdin(stdin, &stdout_body);
+        feed_stdin(stdin, stdout_body);
     }
     let shaper_code = match child.wait() {
         Ok(status) => exit_code(status),
@@ -130,6 +130,24 @@ pub fn execute_piped(shaper: &str, argv: &[&str]) -> i32 {
     };
     write_pointers(&pointers);
     combine_status(stage, shaper_code)
+}
+
+fn text_streams(output: &std::process::Output) -> Option<(&str, &str)> {
+    let stdout = std::str::from_utf8(&output.stdout).ok()?;
+    let stderr = std::str::from_utf8(&output.stderr).ok()?;
+    (!stdout.contains('\0') && !stderr.contains('\0')).then_some((stdout, stderr))
+}
+
+fn pipe_stream(
+    filter: &Filter,
+    text: &str,
+    ctx: &Ctx<'_>,
+    dir: &std::path::Path,
+    pointers: &mut Vec<String>,
+) -> String {
+    let shown = present(filter, text, ctx, Some(dir));
+    pointers.extend(shown.pointer);
+    shown.text
 }
 
 struct StreamStats {

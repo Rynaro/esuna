@@ -6,8 +6,11 @@ pub fn cmd_query(args: &[String]) -> Result<i32, String> {
     match overflow::query(&parsed) {
         Ok(result) => {
             print!("{}", result.stdout);
-            history::record_recall(&result.hash, "query");
-            Ok(0)
+            eprint!("{}", result.stderr);
+            if result.exit == 0 {
+                history::record_recall(&result.hash, "query");
+            }
+            Ok(result.exit)
         }
         Err(err)
             if err.starts_with("no overflow index for ")
