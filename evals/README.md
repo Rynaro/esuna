@@ -2,6 +2,8 @@
 
 For subprocess-only comparisons of first-view evidence, scoped recovery, and output size, see the [local matched benchmark](LOCAL_BENCHMARK.md). That runner uses a simulated display cap and makes no provider or solve claims.
 
+For exact first-response task outcomes, run the [offline outcome evaluation](OUTCOMES.md). It generates local fixtures and scores the first response under a simulated display limit without model calls.
+
 `esuna eval --suite` replays every scenario, then compares recorded provider usage when both arms have at least `min_runs` runs. Replay token figures are `ceil(bytes/4)`. That number is not a provider bill. A verdict is not a win while a scenario is `not recorded`.
 
 CI runs the suite on the checked-in files only. It does not call a provider and it does not use the network.

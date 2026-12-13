@@ -1,6 +1,6 @@
 # Esuna delivery roadmap
 
-**Updated** 2026-12-12 · **Research and evidence** [Competitive landscape](research/2026-12-12-competitive-landscape.md) · [Local comparison report](../evals/LOCAL_BENCHMARK.md)
+**Updated** 2026-12-12 · **Research and evidence** [Competitive landscape](research/2026-12-12-competitive-landscape.md) · [Local comparison report](../evals/LOCAL_BENCHMARK.md) · [Outcome evaluation](../evals/OUTCOMES.md)
 
 ## Direction
 
@@ -50,6 +50,7 @@ Set `ESUNA_CARGO_LIVE_STDERR=1` for direct built-in `cargo test` runs. Stderr st
 - Measure supported hosts’ actual visible output and concurrent draining of stdout and stderr.
 - Expand local workflows only where discovery or task evidence shows demand.
 - Start provider-controlled comparisons only after defining the tasks, cache policy, sample size, and spend cap. Until then provider cost and solve effects remain unknown.
+- Use the offline outcome evaluator to validate answer grading and host record ingestion before any provider trial. Its scripted fixtures are screening evidence only.
 - Turn off `ESUNA_CARGO_LIVE_STDERR` or `ESUNA_JEST_ASSERTIONS` to return the affected command to the established behavior.
 
 Keep the native scoped command available where it answers a known-key search more directly. Defer broader formatters, host recovery integrations, and savings claims until matched, evidence-complete measurements support them.
