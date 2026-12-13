@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from outcome_eval import evaluate, load_json
-from outcome_local import build_fixtures, collect, jest_answer, search_answer
+from outcome_local import build_fixtures, collect, jest_answer, named_search_rows, search_answer
 from task_bench import Run
 from task_fixtures import OMISSION
 
@@ -122,7 +122,8 @@ class SearchRunsComparison(unittest.TestCase):
 
         def capture(root, search_runs):
             args = SimpleNamespace(out=root, blocks=1, seed=42, host_bytes=4096, timeout=15,
-                                   search_runs=search_runs, search_sample=False, **tools)
+                                   search_runs=search_runs, search_sample=False,
+                                   search_files=None, **tools)
             with (patch("outcome_local.launcher"),
                   patch("outcome_local.metadata", return_value=pin),
                   patch("outcome_local.run", side_effect=execute) as run,
@@ -179,7 +180,8 @@ class SearchSampleComparison(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory) / "sample"
             args = SimpleNamespace(out=out, blocks=1, seed=42, host_bytes=4096, timeout=15,
-                                   search_runs=False, search_sample=True, esuna="/pin/esuna",
+                                   search_runs=False, search_sample=True, search_files=None,
+                                   esuna="/pin/esuna",
                                    rtk="/pin/rtk", tokf="/pin/tokf", rg="/pin/rg", node="/pin/node",
                                    jest_bin="/pin/jest")
             with (patch.dict(os.environ, {"ESUNA_SEARCH_RUNS": "untrusted"}),
@@ -242,14 +244,117 @@ class SearchSampleComparison(unittest.TestCase):
         runner = Path(__file__).with_name("outcome_local.py")
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory) / "out"
-            result = subprocess.run(
-                [sys.executable, "-B", str(runner), "--esuna", sys.executable,
-                 "--jest-bin", sys.executable, "--out", str(out), "--search-runs",
-                 "--search-sample"], capture_output=True, text=True, check=False,
-            )
-            self.assertEqual(result.returncode, 2)
-            self.assertIn("not allowed with argument", result.stderr)
-            self.assertFalse(out.exists())
+            for pair in (("--search-runs", "--search-sample"),
+                         ("--search-runs", "--search-files", sys.executable),
+                         ("--search-sample", "--search-files", sys.executable)):
+                with self.subTest(pair=pair):
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(runner), "--esuna", sys.executable,
+                         "--jest-bin", sys.executable, "--out", str(out), *pair],
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("not allowed with argument", result.stderr)
+                    self.assertFalse(out.exists())
+
+
+class MultiFileSearchComparison(unittest.TestCase):
+    def test_extracts_only_unambiguous_named_rows(self):
+        shown = (
+            b"route:west.log:7:freight seal=held\n"
+            b"./logs/early.log:3:freight scanned\n"
+            b"8:freight seal=held\n"
+            b"/wrong/route:west.log:8:freight seal=held\n"
+            b"route:west.log.bak:8:freight seal=held\n"
+            b"logs/early.log:0:freight scanned\n"
+        )
+        self.assertEqual(list(named_search_rows((shown, b""), ("route:west.log", "logs/early.log"))),
+                         [{"path": "route:west.log", "line": 7, "text": "freight seal=held"},
+                          {"path": "logs/early.log", "line": 3, "text": "freight scanned"}])
+        ambiguous = b"route:24:west.log:7:freight seal=held\n"
+        self.assertEqual(list(named_search_rows((ambiguous, b""), ("route", "route:24:west.log"))),
+                         [])
+
+    def test_matched_modes_use_all_public_paths_and_separate_the_oracle(self):
+        args = SimpleNamespace(blocks=1, seed=42, host_bytes=4096, timeout=15,
+                               search_runs=False, search_sample=False,
+                               search_files="/pin/baseline", esuna="/pin/esuna", rg="/pin/rg",
+                               rtk="/pin/rtk", tokf="/pin/tokf")
+        expected_modes = {"esuna": "sample", "esuna-baseline": "sample", "esuna-runs": "1"}
+
+        def pin(binary, cwd, timeout):
+            return {"version": binary, "sha256": "a" * 64 if binary == args.esuna else "b" * 64}
+
+        def execute(argv, env, cwd, timeout):
+            pattern, *paths = argv[argv.index("--fixed-strings") + 1:]
+            shown = [f"{path}:{index}:{text}\n".encode()
+                     for path in paths
+                     for index, text in enumerate((cwd / path).read_text().splitlines(), 1)
+                     if pattern in text]
+            return Run((b"".join(shown), b""), 0, 1, ())
+
+        with tempfile.TemporaryDirectory() as directory:
+            args.out = Path(directory) / "matched"
+            with (patch.dict(os.environ, {"ESUNA_SEARCH_RUNS": "untrusted"}),
+                  patch("outcome_local.launcher"),
+                  patch("outcome_local.metadata", side_effect=pin),
+                  patch("outcome_local.run", side_effect=execute) as run,
+                  patch("builtins.print")):
+                collect(args)
+            plan, plan_sha = load_json(args.out / "plan.json")
+            tasks, _ = load_json(args.out / "tasks.json")
+            oracle, oracle_sha = load_json(args.out / "oracle.json")
+            ledger, _ = load_json(args.out / "records.json")
+            observations, _ = load_json(args.out / "observations.json")
+            copies = Path(directory) / "recreated"
+            build_fixtures(copies, search_files=True)
+
+            self.assertEqual(set(observations["tool_pins"]), {"rg", "rtk", "tokf",
+                                                             "esuna", "esuna-baseline"})
+            self.assertIn("sha256:" + "a" * 64, plan["arms"]["esuna"])
+            self.assertIn("sha256:" + "b" * 64, plan["arms"]["esuna-baseline"])
+            self.assertEqual(len(tasks), 5)
+            public = {task["id"]: task for task in tasks}
+
+            for task in tasks:
+                paths = task["first_command"][7:]
+                key = task["scoped_native_control"][6]
+                self.assertEqual(task["scoped_native_control"][7:], paths)
+                target, = oracle["answers"][task["id"]]
+                self.assertNotIn(target["path"], task["prompt"])
+                self.assertNotIn(target["text"], task["prompt"])
+                self.assertIn(target["path"], paths)
+                self.assertGreaterEqual(len(paths), 2)
+                for path in paths:
+                    self.assertEqual((copies / task["id"] / path).read_bytes(),
+                                     (args.out / task["fixture"] / path).read_bytes())
+                self.assertEqual(sum(key in line.split()
+                                     for path in paths
+                                     for line in (copies / task["id"] / path).read_text().splitlines()),
+                                 1)
+
+            for slot, called in zip(observations["attempts"], run.call_args_list):
+                task, arm = public[slot["task"]], slot["arm"]
+                argv, env, _, _ = called.args
+                self.assertEqual(env.get("ESUNA_SEARCH_RUNS"), expected_modes.get(arm))
+                command = task["scoped_native_control" if arm == "targeted" else "first_command"]
+                self.assertEqual(list(argv[-len(command):]), command)
+                if arm == "targeted":
+                    target, = oracle["answers"][task["id"]]
+                    self.assertEqual(slot["visible_files"], [target["path"]])
+                else:
+                    self.assertNotIn(task["scoped_native_control"][6], argv)
+                    self.assertTrue(slot["visible_files"])
+                if arm in ("esuna", "esuna-runs", "esuna-default"):
+                    self.assertEqual(argv[0], args.esuna)
+                elif arm == "esuna-baseline":
+                    self.assertEqual(argv[0], args.search_files)
+
+        report = evaluate(plan, oracle, ledger, plan_sha256=plan_sha, oracle_sha256=oracle_sha)
+        self.assertTrue(report["complete"])
+        for arm in report["arms"]:
+            if arm["arm"] == "targeted":
+                self.assertEqual(arm["solves"], arm["recorded_slots"])
 
 
 if __name__ == "__main__":
