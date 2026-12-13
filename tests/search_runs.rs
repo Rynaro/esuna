@@ -48,6 +48,12 @@ impl SearchFixture {
         }
         command.args(args).output().unwrap()
     }
+
+    fn focus(&self, literal: &str, args: &[&str]) -> Command {
+        let mut command = self.command();
+        command.args(["--focus", literal, "--"]).args(args);
+        command
+    }
 }
 
 fn numbered_rows() -> String {
@@ -64,6 +70,245 @@ fn numbered_rows() -> String {
             }
         })
         .collect()
+}
+
+#[test]
+fn focus_precedes_run_folding_and_recalls_the_broad_result() {
+    let raw: String = (1..=1200)
+        .map(|row| format!("requests.log:{row}:request ref={row:07} ready\r\n"))
+        .collect();
+    let fixture = SearchFixture::new(&raw, "printf '%s\\n' \"$@\" > invoked");
+    let args = ["rg", "-nH", "request", "requests.log"];
+    let ordinary = fixture.run(true, &args);
+    let target = "requests.log:607:request ref=0000607 ready";
+    assert!(!String::from_utf8(ordinary.stdout)
+        .unwrap()
+        .lines()
+        .any(|row| row == target));
+
+    let output = fixture
+        .focus("ref=0000607", &args)
+        .env("ESUNA_SEARCH_RUNS", "1")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        fs::read_to_string(fixture.0.path().join("invoked")).unwrap(),
+        "-nH\nrequest\nrequests.log\n"
+    );
+    let shown = String::from_utf8(output.stdout).unwrap();
+    assert!(shown.len() <= 4096, "{} bytes", shown.len());
+    let (body, receipt) = shown.split_once("\r\nraw: ").unwrap();
+    assert!(body.lines().any(|row| row == target));
+    assert!(body.contains("requests.log:1:request ref=0000001 ready\r\n"));
+    assert!(body.contains("requests.log:1200:request ref=0001200 ready"));
+    let omitted = body
+        .lines()
+        .filter_map(|row| {
+            row.strip_prefix("… [")?
+                .strip_suffix(" lines omitted from focused preview]")?
+                .parse::<usize>()
+                .ok()
+        })
+        .sum::<usize>();
+    assert!(omitted > 1000);
+    assert_eq!(
+        omitted
+            + body
+                .lines()
+                .filter(|row| row.starts_with("requests.log:"))
+                .count(),
+        1200
+    );
+    let receipt = receipt.split_once(" bytes=").unwrap().0;
+    let recalled = fixture
+        .command()
+        .args(["recall", receipt])
+        .output()
+        .unwrap();
+    assert!(recalled.status.success());
+    assert_eq!(recalled.stdout, raw.as_bytes());
+}
+
+#[test]
+fn focus_is_literal_and_retains_every_hit_in_order() {
+    let create_rows = |path, hit| {
+        (1..=600).map(move |row| {
+            let payload = if row == hit {
+                "task token=-a.[é]* pending"
+            } else if row == 455 {
+                "error: task delayed"
+            } else if row % 2 == 0 {
+                "task completed cleanly"
+            } else {
+                "task pending review"
+            };
+            format!("{path}:{row}:{payload}\n")
+        })
+    };
+    let raw: String = create_rows("first:west.log", 280)
+        .chain(create_rows("second.log", 310))
+        .collect();
+    let fixture = SearchFixture::new(&raw, "");
+    let output = fixture
+        .focus(
+            "-a.[é]*",
+            &["rg", "-nH", "task", "first:west.log", "second.log"],
+        )
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let shown = String::from_utf8(output.stdout).unwrap();
+    let hits: Vec<_> = shown
+        .lines()
+        .filter(|row| row.contains("-a.[é]*"))
+        .collect();
+    assert_eq!(
+        hits,
+        [
+            "first:west.log:280:task token=-a.[é]* pending",
+            "second.log:310:task token=-a.[é]* pending",
+        ]
+    );
+    assert!(shown.contains("first:west.log:455:error: task delayed\n"));
+    assert!(shown.contains("second.log:455:error: task delayed\n"));
+    assert!(shown.contains("lines omitted from focused preview"));
+}
+
+#[test]
+fn malformed_focus_does_not_start_the_child() {
+    let fixture = SearchFixture::new("1:match\n", "touch invoked");
+    for args in [
+        vec!["--focus"],
+        vec!["--focus", "", "--", "rg", "-n", "match"],
+        vec!["--focus", "bad\nkey", "--", "rg", "-n", "match"],
+        vec!["--focus", "bad\u{1b}key", "--", "rg", "-n", "match"],
+        vec!["--focus", "match", "rg", "-n", "match"],
+        vec!["--focus", "match", "--"],
+        vec!["--focus", "match", "--", "cat", "matches"],
+    ] {
+        let output = fixture.command().args(args).output().unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(!fixture.0.path().join("invoked").exists());
+    }
+}
+
+#[test]
+fn focus_can_fit_byte_heavy_output_below_the_line_limit() {
+    let raw: String = (1..=100)
+        .map(|row| format!("1.log:{row}:request ref={row:04} {}\n", "ready ".repeat(25)))
+        .collect();
+    assert!(raw.len() > 4096);
+    let fixture = SearchFixture::new(&raw, "");
+    let path = fixture.0.path();
+    fs::copy(path.join("rg"), path.join("grep")).unwrap();
+    let args = ["grep", "-nH", "request", "1.log"];
+    assert_eq!(fixture.run(false, &args).stdout, raw.as_bytes());
+    let output = fixture.focus("ref=0050", &args).output().unwrap();
+    assert!(output.status.success());
+    let shown = String::from_utf8(output.stdout).unwrap();
+    assert!(shown.len() <= 4096);
+    assert!(shown.contains("lines omitted from focused preview"));
+    let target = raw.lines().nth(49).unwrap();
+    assert!(shown.lines().any(|row| row == target));
+}
+
+#[test]
+fn focus_uses_the_established_preview_without_affordable_payload_hits() {
+    let raw: String = (1..=900)
+        .map(|row| format!("known.log:{row}:request ref={row:07} ready\n"))
+        .collect();
+    let fixture = SearchFixture::new(&raw, "");
+    let args = ["rg", "-nH", "request", "known.log"];
+    let ordinary = fixture.run(true, &args);
+    for literal in ["known.log", "600:", "REF=", "request"] {
+        let output = fixture
+            .focus(literal, &args)
+            .env("ESUNA_SEARCH_RUNS", "1")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), ordinary.status.code());
+        assert_eq!(output.stdout, ordinary.stdout);
+        assert_eq!(output.stderr, ordinary.stderr);
+    }
+    let disabled = fixture
+        .focus("ref=0000600", &args)
+        .env("ESUNA_DISABLED", "1")
+        .output()
+        .unwrap();
+    assert!(disabled.status.success());
+    assert_eq!(disabled.stdout, raw.as_bytes());
+    let no_archive = fixture
+        .focus("ref=0000600", &args)
+        .env("ESUNA_RECALL_DIR", fixture.0.path().join("matches"))
+        .output()
+        .unwrap();
+    assert!(no_archive.status.success());
+    assert_eq!(no_archive.stdout, raw.as_bytes());
+}
+
+#[test]
+fn focus_preserves_failed_and_unsupported_searches() {
+    let raw = numbered_rows();
+    for (fixture, args) in [
+        (
+            SearchFixture::new(&raw, "exit 2"),
+            vec!["rg", "-nH", "request"],
+        ),
+        (
+            SearchFixture::new(&raw, "printf warning >&2"),
+            vec!["rg", "-nH", "request"],
+        ),
+        (
+            SearchFixture::new(&raw, ""),
+            vec!["rg", "--json", "-nH", "request"],
+        ),
+        (SearchFixture::new(&raw, ""), vec!["rg", "request"]),
+        (
+            SearchFixture::new("\0\x01", ""),
+            vec!["rg", "-nH", "request"],
+        ),
+    ] {
+        let ordinary = fixture.run(false, &args);
+        let output = fixture.focus("status 503", &args).output().unwrap();
+        assert_eq!(output.status.code(), ordinary.status.code());
+        assert_eq!(output.stdout, ordinary.stdout);
+        assert_eq!(output.stderr, ordinary.stderr);
+    }
+}
+
+#[test]
+fn focused_search_counts_runs_without_writing_repeat_summaries() {
+    let raw: String = (1..=800)
+        .map(|row| format!("notes.log:{row}:request ref={row:06} ready\n"))
+        .collect();
+    let fixture = SearchFixture::new(&raw, "");
+    let args = ["rg", "-nH", "request", "notes.log"];
+    for (key, row) in [("ref=000375", 375), ("ref=000529", 529)] {
+        let output = fixture
+            .focus(key, &args)
+            .env("ESUNA_HISTORY", "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .any(|line| { line == format!("notes.log:{row}:request {key} ready") }));
+    }
+    let conn = rusqlite::Connection::open(fixture.0.path().join("data/esuna.db")).unwrap();
+    let count = |query| {
+        conn.query_row(query, [], |row| row.get::<_, u32>(0))
+            .unwrap()
+    };
+    assert_eq!(
+        count("SELECT COUNT(*) FROM runs WHERE cmd_class = 'rg request'"),
+        2
+    );
+    assert_eq!(count("SELECT COUNT(*) FROM last_run"), 0);
 }
 
 #[test]

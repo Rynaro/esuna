@@ -1,4 +1,4 @@
-use super::{line_number, Filename, Row, BODY_BYTES, MAX_FIELDS, MIN_RUN};
+use super::{line_number, Filename, Row, BODY_BYTES, DISPLAY_BYTES, MAX_FIELDS, MIN_RUN};
 use crate::budget::{self, Budget};
 use std::collections::HashSet;
 
@@ -7,10 +7,11 @@ pub(super) fn render(
     limits: &Budget,
     filename: Filename,
     preview_limit: usize,
+    focus: Option<&str>,
 ) -> Option<String> {
     let max_lines = limits.max_lines.filter(|cap| *cap != 0)? as usize;
     let parts = budget::split(text);
-    if parts.lines.len() <= max_lines {
+    if parts.lines.len() <= max_lines && (focus.is_none() || text.len() <= DISPLAY_BYTES) {
         return None;
     }
     let max_bytes = limits
@@ -31,9 +32,13 @@ pub(super) fn render(
         show_filename,
         max_line_bytes,
         max_lines.min(max_bytes),
+        focus.is_none(),
     )?;
     let multi_file = groups.len() > 1;
-    let mut selection = Selection::default();
+    let mut selection = Selection {
+        focused: focus.is_some(),
+        ..Selection::default()
+    };
     let mut evidence = false;
     for (group_index, group) in groups.iter().enumerate() {
         let start = group.start;
@@ -47,6 +52,21 @@ pub(super) fn render(
                 .iter()
                 .map(|line| SampleRow::parse(line, show_filename, max_line_bytes))
         };
+        if let Some(literal) = focus {
+            for (offset, row) in rows().enumerate() {
+                let row = row?;
+                let matched = row.payload.contains(literal);
+                evidence |= matched;
+                if matched
+                    || offset == 0
+                    || offset + 1 == lines.len()
+                    || row.protected(lines[offset])
+                {
+                    selection.keep(start + offset, &parts, max_lines, max_bytes)?;
+                }
+            }
+            continue;
+        }
         let profile = group
             .shape
             .and_then(|shape| shape.candidate)
@@ -86,6 +106,7 @@ pub(super) fn render(
         indices: selected,
         bytes,
         rendered,
+        focused,
     } = selection;
     let last = parts.lines.len() - 1;
     // Add adjacent original rows at each edge with the spare budget. Shrinking
@@ -125,7 +146,7 @@ pub(super) fn render(
         if let Some(prior) = previous {
             let gap = index - prior - 1;
             if gap > 0 {
-                body.push_str(&sample_marker(gap));
+                body.push_str(&omission_marker(gap, focused));
                 body.push_str(parts.sep);
             }
         }
@@ -149,6 +170,7 @@ fn groups<'a>(
     show_filename: bool,
     max_line_bytes: usize,
     max_groups: usize,
+    profile_shape: bool,
 ) -> Option<Vec<Group<'a>>> {
     let mut seen = HashSet::new();
     let mut groups: Vec<Group<'_>> = Vec::new();
@@ -169,7 +191,7 @@ fn groups<'a>(
                 }
                 groups.push(Group {
                     start: index,
-                    shape: Some(Majority::default()),
+                    shape: profile_shape.then(Majority::default),
                 });
             }
         }
@@ -227,6 +249,7 @@ struct Selection {
     indices: Vec<usize>,
     bytes: usize,
     rendered: usize,
+    focused: bool,
 }
 
 impl Selection {
@@ -241,7 +264,7 @@ impl Selection {
             let gap = index - previous - 1;
             if gap > 0 {
                 self.rendered += 1;
-                self.bytes += sample_marker(gap).len() + parts.sep.len();
+                self.bytes += omission_marker(gap, self.focused).len() + parts.sep.len();
             }
         }
         self.rendered += 1;
@@ -254,8 +277,9 @@ impl Selection {
     }
 }
 
-fn sample_marker(omitted: usize) -> String {
-    format!("… [{omitted} lines omitted from sample]")
+fn omission_marker(omitted: usize, focused: bool) -> String {
+    let preview = if focused { "focused preview" } else { "sample" };
+    format!("… [{omitted} lines omitted from {preview}]")
 }
 
 fn ninety_percent(total: usize) -> usize {
@@ -433,7 +457,7 @@ mod tests {
     fn sample(lines: impl Iterator<Item = String>) -> Option<String> {
         let raw: String = lines.collect();
         let limits = budget::effective("grep", None, 0).unwrap();
-        render(&raw, &limits, Filename::Show, BODY_BYTES)
+        render(&raw, &limits, Filename::Show, BODY_BYTES, None)
     }
 
     #[test]

@@ -12,6 +12,10 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::Instant;
 
 pub fn execute(argv: &[&str]) -> i32 {
+    execute_with_focus(argv, None)
+}
+
+pub(crate) fn execute_with_focus(argv: &[&str], literal: Option<&str>) -> i32 {
     if argv.is_empty() {
         eprintln!("esuna: missing command");
         return 2;
@@ -42,13 +46,17 @@ pub fn execute(argv: &[&str]) -> i32 {
         return code;
     };
     let dir = recall_dir();
-    let ctx = Ctx::new(&command, code);
-    let search_format = if code == 0 && stderr.is_empty() && filter.is_builtin_grep() {
-        crate::search_runs::enabled(argv)
+    let mut ctx = Ctx::new(&command, code);
+    ctx.allow_collapse = literal.is_none();
+    let (search_format, focus) = if code == 0 && stderr.is_empty() && filter.is_builtin_grep() {
+        (
+            crate::search_runs::enabled(argv),
+            literal.and_then(|key| crate::search_runs::focus(argv, key)),
+        )
     } else {
-        None
+        (None, None)
     };
-    let shown_out = present_with_search(filter, stdout, &ctx, Some(&dir), search_format);
+    let shown_out = present_with_search(filter, stdout, &ctx, Some(&dir), search_format, focus);
     let _ = write!(io::stdout(), "{}", shown_out.text);
     let mut stats = stream_stats(stdout, &shown_out);
     if filter.filter_stderr {
@@ -60,7 +68,7 @@ pub fn execute(argv: &[&str]) -> i32 {
     } else {
         let _ = io::stderr().write_all(&output.stderr);
     }
-    remember(started, argv, &filter.id, code, &stats, stdout, &shown_out);
+    remember(started, argv, &filter.id, &ctx, &stats, stdout, &shown_out);
     code
 }
 
@@ -92,7 +100,7 @@ fn execute_live_cargo(argv: &[&str], command: &str, filter: &Filter, started: In
     stats.shown_bytes += stderr_bytes;
     stats.est_raw += estimate_token_len(stderr_bytes);
     stats.est_shown += estimate_token_len(stderr_bytes);
-    remember(started, argv, &filter.id, code, &stats, stdout, &shown);
+    remember(started, argv, &filter.id, &ctx, &stats, stdout, &shown);
     code
 }
 
@@ -231,16 +239,15 @@ fn remember(
     started: Instant,
     argv: &[&str],
     filter_id: &str,
-    code: i32,
+    ctx: &Ctx<'_>,
     stats: &StreamStats,
     raw_stdout: &str,
     shown: &Shown,
 ) {
-    let command = argv.join(" ");
     history::record(&RunRecord {
         cmd_class: history::classify_argv(argv),
         filter_id: Some(filter_id.to_string()),
-        exit_code: code,
+        exit_code: ctx.exit_code,
         elapsed_ms: started.elapsed().as_millis(),
         raw_bytes: stats.raw_bytes,
         shown_bytes: stats.shown_bytes,
@@ -248,10 +255,10 @@ fn remember(
         est_shown: stats.est_shown,
         lossy: stats.lossy,
         recall_hash: stats.hash.clone(),
-        command,
+        command: ctx.command.to_owned(),
         shown_hash: Some(collapse::sha256_hex(shown.text.as_bytes())),
         raw_hash: collapse::sha256_hex(raw_stdout.as_bytes()),
-        summary_tail: shown.summary_tail.clone(),
+        summary_tail: ctx.allow_collapse.then(|| shown.summary_tail.clone()),
     });
 }
 

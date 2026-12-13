@@ -1,4 +1,5 @@
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -8,7 +9,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from outcome_eval import evaluate, load_json
-from outcome_local import build_fixtures, collect, jest_answer, named_search_rows, search_answer
+from outcome_local import (
+    RG_ARGV, build_fixtures, collect, jest_answer, named_search_rows, search_answer,
+    visible_archive_receipt,
+)
 from task_bench import Run
 from task_fixtures import OMISSION
 
@@ -123,7 +127,7 @@ class SearchRunsComparison(unittest.TestCase):
         def capture(root, search_runs):
             args = SimpleNamespace(out=root, blocks=1, seed=42, host_bytes=4096, timeout=15,
                                    search_runs=search_runs, search_sample=False,
-                                   search_files=None, **tools)
+                                   search_files=None, search_focus=None, **tools)
             with (patch("outcome_local.launcher"),
                   patch("outcome_local.metadata", return_value=pin),
                   patch("outcome_local.run", side_effect=execute) as run,
@@ -181,6 +185,7 @@ class SearchSampleComparison(unittest.TestCase):
             out = Path(directory) / "sample"
             args = SimpleNamespace(out=out, blocks=1, seed=42, host_bytes=4096, timeout=15,
                                    search_runs=False, search_sample=True, search_files=None,
+                                   search_focus=None,
                                    esuna="/pin/esuna",
                                    rtk="/pin/rtk", tokf="/pin/tokf", rg="/pin/rg", node="/pin/node",
                                    jest_bin="/pin/jest")
@@ -246,7 +251,8 @@ class SearchSampleComparison(unittest.TestCase):
             out = Path(directory) / "out"
             for pair in (("--search-runs", "--search-sample"),
                          ("--search-runs", "--search-files", sys.executable),
-                         ("--search-sample", "--search-files", sys.executable)):
+                         ("--search-sample", "--search-files", sys.executable),
+                         ("--search-files", sys.executable, "--search-focus", sys.executable)):
                 with self.subTest(pair=pair):
                     result = subprocess.run(
                         [sys.executable, "-B", str(runner), "--esuna", sys.executable,
@@ -278,7 +284,8 @@ class MultiFileSearchComparison(unittest.TestCase):
     def test_matched_modes_use_all_public_paths_and_separate_the_oracle(self):
         args = SimpleNamespace(blocks=1, seed=42, host_bytes=4096, timeout=15,
                                search_runs=False, search_sample=False,
-                               search_files="/pin/baseline", esuna="/pin/esuna", rg="/pin/rg",
+                               search_files="/pin/baseline", search_focus=None,
+                               esuna="/pin/esuna", rg="/pin/rg",
                                rtk="/pin/rtk", tokf="/pin/tokf")
         expected_modes = {"esuna": "sample", "esuna-baseline": "sample", "esuna-runs": "1"}
 
@@ -355,6 +362,114 @@ class MultiFileSearchComparison(unittest.TestCase):
         for arm in report["arms"]:
             if arm["arm"] == "targeted":
                 self.assertEqual(arm["solves"], arm["recorded_slots"])
+
+
+class FocusSearchComparison(unittest.TestCase):
+    def test_focus_passes_explicit_key_and_grades_exact_broad_scope(self):
+        args = SimpleNamespace(
+            blocks=1, seed=42, host_bytes=131072, timeout=15,
+            search_runs=False, search_sample=False, search_files=None, search_focus="/pin/baseline",
+            esuna="/pin/esuna", rg="/pin/rg", grep="/pin/grep", rtk="/pin/rtk", tokf="/pin/tokf",
+        )
+
+        def execute(argv, env, cwd, timeout):
+            mode = argv[1] if argv[0] in (args.esuna, args.search_focus) else None
+            term, *paths = argv[argv.index("--fixed-strings") + 1:]
+            key = argv[2] if mode == "--focus" else None
+            if mode == "--then":
+                key = shlex.split(argv[2])[-1]
+            shown = [
+                f"{path}:{number}:{text}\n".encode()
+                for path in paths
+                for number, text in enumerate((cwd / path).read_text().splitlines(), 1)
+                if term in text and (not key or key in text or mode == "--focus" and number == 1)
+            ]
+            if mode == "--focus":
+                archive = cwd / "recall" / "synthetic.raw.gz"
+                archive.parent.mkdir()
+                archive.touch()
+                shown.append(f"raw: {archive} bytes=400000 lines=1320 exit=0\n".encode())
+            return Run((b"".join(shown), b""), 0, 1, ())
+
+        with tempfile.TemporaryDirectory() as directory:
+            args.out = Path(directory) / "focus"
+            pins = {"version": "synthetic", "sha256": "a" * 64}
+            with (patch.dict(os.environ, {"ESUNA_SEARCH_RUNS": "untrusted"}),
+                  patch("outcome_local.launcher"),
+                  patch("outcome_local.metadata", return_value=pins),
+                  patch("outcome_local.run", side_effect=execute) as run,
+                  patch("builtins.print")):
+                collect(args)
+            plan, plan_sha = load_json(args.out / "plan.json")
+            tasks, _ = load_json(args.out / "tasks.json")
+            oracle, oracle_sha = load_json(args.out / "oracle.json")
+            ledger, _ = load_json(args.out / "records.json")
+            observations, _ = load_json(args.out / "observations.json")
+            public = {task["id"]: task for task in tasks}
+            self.assertEqual(len(tasks), 4)
+            self.assertEqual(set(observations["tool_pins"]),
+                             {"rg", "grep", "esuna", "esuna-baseline", "rtk", "tokf"})
+            self.assertEqual(len(observations["attempts"]), 32)
+            expected_modes = {"esuna-sample": "sample", "esuna-baseline": "sample"}
+            calls = zip(observations["attempts"], run.call_args_list)
+            for observed, called in calls:
+                argv, env, _, _ = called.args
+                task = public[observed["task"]]
+                arm = observed["arm"]
+                scope = task["first_command"]
+                term, *paths = scope[len(RG_ARGV):]
+                key, *literal_paths = task["scoped_native_control"][len(RG_ARGV):]
+                self.assertEqual(paths, literal_paths)
+                self.assertIn(term, task["prompt"])
+                self.assertIn(key, task["prompt"])
+                self.assertNotIn(key, scope)
+                for group in oracle["answers"][task["id"]]:
+                    self.assertNotIn(group["path"], task["prompt"])
+                self.assertEqual(env.get("ESUNA_SEARCH_RUNS"), expected_modes.get(arm))
+                self.assertNotIn("ESUNA_JEST_ASSERTIONS", env)
+                command = task["scoped_native_control"] if arm == "targeted" else scope
+                self.assertEqual(observed["command"], command)
+                self.assertEqual(list(argv[-len(command):]), command)
+                if arm == "esuna":
+                    self.assertEqual(argv[0], args.esuna)
+                    self.assertEqual(observed["wrapper_args"], ["--focus", key, "--"])
+                    self.assertTrue(observed["visible_archive_receipt"])
+                    self.assertGreater(observed["visible_context_rows"], 0)
+                elif arm == "esuna-then":
+                    self.assertEqual(argv[0], args.search_focus)
+                    self.assertEqual(shlex.split(observed["wrapper_args"][1]),
+                                     ["grep", "-F", "-e", key])
+                    self.assertFalse(observed["visible_archive_receipt"])
+                    self.assertEqual(observed["visible_context_rows"], 0)
+                else:
+                    self.assertNotIn("wrapper_args", observed)
+                    self.assertNotIn(key, argv[:-(len(command))])
+                if arm in ("esuna", "esuna-then"):
+                    self.assertEqual(list(argv[1:4]), observed["wrapper_args"])
+
+        report = evaluate(plan, oracle, ledger, plan_sha256=plan_sha, oracle_sha256=oracle_sha)
+        self.assertTrue(report["complete"])
+        solves = {(arm["workflow"], arm["arm"]): arm["solves"] for arm in report["arms"]}
+        self.assertEqual(len(oracle["answers"]["focus-duplicate"]), 2)
+        for task in public:
+            self.assertEqual(solves[task, "esuna"], 1)
+            self.assertEqual(solves[task, "esuna-then"], 1)
+            self.assertEqual(solves[task, "targeted"], int(task != "focus-scope"))
+
+    def test_visible_receipt_requires_an_archive_in_this_attempt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "attempt"
+            recall = workspace / "recall"
+            recall.mkdir(parents=True)
+            inside = recall / "synthetic.raw.gz"
+            outside = workspace.parent / "other.raw.gz"
+            outside.touch()
+            for path in (inside, outside):
+                receipt = f"raw: {path} bytes=10000 lines=400 exit=0\n".encode()
+                self.assertFalse(visible_archive_receipt((receipt, b""), workspace))
+            inside.touch()
+            receipt = f"raw: {inside} bytes=10000 lines=400 exit=0\n".encode()
+            self.assertTrue(visible_archive_receipt((receipt, b""), workspace))
 
 
 if __name__ == "__main__":

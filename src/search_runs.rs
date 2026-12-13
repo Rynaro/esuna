@@ -23,22 +23,39 @@ pub(crate) struct Preview {
     sample: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Focus<'a> {
+    filename: Filename,
+    literal: &'a str,
+}
+
+pub(crate) fn focus<'a>(argv: &[&str], literal: &'a str) -> Option<Focus<'a>> {
+    Some(Focus {
+        filename: supported_format(argv)?,
+        literal,
+    })
+}
+
 pub(crate) fn enabled(argv: &[&str]) -> Option<Preview> {
     let sample = match std::env::var("ESUNA_SEARCH_RUNS").as_deref() {
         Ok("1") => false,
         Ok("sample") => true,
         _ => return None,
     };
+    Some(Preview {
+        filename: supported_format(argv)?,
+        sample,
+    })
+}
+
+fn supported_format(argv: &[&str]) -> Option<Filename> {
     let configured = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
     match argv.first() {
         Some(&"rg") if configured("RIPGREP_CONFIG_PATH") => return None,
         Some(&"grep") if configured("GREP_OPTIONS") => return None,
         _ => {}
     }
-    Some(Preview {
-        filename: numbered_format(argv)?,
-        sample,
-    })
+    numbered_format(argv)
 }
 
 fn numbered_format(argv: &[&str]) -> Option<Filename> {
@@ -98,11 +115,26 @@ pub(crate) fn preview(
 ) -> Option<String> {
     compact(text, limits, preview.filename, preview_limit).or_else(|| {
         if preview.sample {
-            sample::render(text, limits, preview.filename, preview_limit)
+            sample::render(text, limits, preview.filename, preview_limit, None)
         } else {
             None
         }
     })
+}
+
+pub(crate) fn focused_preview(
+    text: &str,
+    limits: &Budget,
+    focus: Focus<'_>,
+    preview_limit: usize,
+) -> Option<String> {
+    sample::render(
+        text,
+        limits,
+        focus.filename,
+        preview_limit,
+        Some(focus.literal),
+    )
 }
 
 fn compact(

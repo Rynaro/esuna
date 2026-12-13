@@ -96,6 +96,37 @@ python3 -B evals/outcome_eval.py \
 
 Repeat with `--host-bytes 131072` and a new output directory. The target fixtures and task oracle are synthetic.
 
+## Focused literal search
+
+`--search-focus BASELINE_ESUNA` runs four tasks across eight arms and five randomized blocks, for 160 completed attempts per display limit. It requires the candidate, baseline, `rg`, and `grep`. RTK and tokf are optional. The pinned baseline is the merged PR #10 commit `938f151`, and the runtime candidate is `4e667c0`. The feature uses `esuna --focus LITERAL -- rg -n ...` with the caller's known literal and original broad command. The scoped native and `--then 'grep -F -e LITERAL'` controls receive the same key. Other broad arms do not. A correct answer includes all and only matching rows containing both the original search term and the literal, with the exact filename, line, and full record.
+
+| Display limit | Focus | `--then` | Key-only `rg` | PR #10 sample, candidate sample, RTK | Broad native `rg`, tokf |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 KiB | 20/20 | 20/20 | 15/20 | 0/20 each | 0/20 each |
+| 128 KiB | 20/20 | 20/20 | 15/20 | 0/20 each | 20/20 each |
+
+At both limits, focus showed 43–57 additional broad-search rows and a broad archive receipt in 20/20 attempts. It used 3,187–3,269 output bytes. `--then` emitted 57–99 bytes containing only the matching records and had no broad archive receipt. Key-only `rg` also omitted the broad context and returned an out-of-scope duplicate in five of the 20 attempts.
+
+A separately prepared probe covered six cases with five seeded file orders at 4 KiB. Focus surfaced 30/30 targets in one command each, including all 15 opaque IDs. PR #10's sample surfaced 10/30 in its first response and needed 20 more literal archive lookups to recover all 30. Both preserved the full search output byte for byte in 30/30 archives when synthetic-data redaction was disabled for verification. Key-only `rg` and `--then` each surfaced 30/30 in one command, though neither retained a broad archive. Median local command time per task in this independent probe was 34.0 ms for focus, 33.1 ms for `--then`, 23.6 ms for key-only `rg`, and 37.6 ms for PR #10's sample plus archive recovery. Results are scripted. They do not measure model outcomes or provider cost.
+
+Reproduce the paired comparison from the repository root with `rg` and `grep` installed. Build Esuna from this checkout and supply the merged PR #10 binary at `/path/to/esuna-938f151` as baseline. Run the same command again with a new output directory and `--host-bytes 131072`.
+
+```sh
+cargo build --release --locked
+python3 -B evals/outcome_local.py \
+  --esuna target/release/esuna \
+  --search-focus /path/to/esuna-938f151 \
+  --blocks 5 --seed 20261212 --host-bytes 4096 \
+  --out /tmp/esuna-focused-4096
+python3 -B evals/outcome_eval.py \
+  /tmp/esuna-focused-4096/plan.json \
+  /tmp/esuna-focused-4096/oracle.json \
+  /tmp/esuna-focused-4096/records.json \
+  --output /tmp/esuna-focused-4096/report.json
+```
+
+Repeat with `--host-bytes 131072` and a new output directory. The task fixtures are synthetic. No model calls or provider usage were recorded.
+
 ## Importing a real host run
 
 The scorer consumes `plan.json`, `oracle.json`, and `records.json`. The synthetic `dataset(evidence="host")` in `test_outcome_eval.py` demonstrates the schema but is not host evidence. A real plan uses `schema`, `evidence: "host"`, `candidate`, `seed`, `arms`, `runtime` (`host`, `model`, `effort`, `display_limit`), `caches`, `blocks`, `max_retries`, and `tasks`. Each task has `id`, `workflow`, `kind`, and compared `arms`, plus a distinct `fixture_sha256`. `confirmatory` pins `min_tasks`, `min_blocks`, `oracle_sha256`, and `spend_cap_usd_micros`. The minimum design uses 20 distinct tasks and five blocks, but meeting those counts alone does not guarantee a pass. Keep workflows and cache strata separate. The oracle's `answers` maps task IDs to exact answer keys. Jest keys contain `suite`, `test`, `expected`, `received`, and `location`. Search keys contain `path`, `line`, and `text`.

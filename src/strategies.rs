@@ -223,7 +223,7 @@ fn shown_body(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> (String, Fidelity) {
 }
 
 pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Path>) -> Shown {
-    present_with_search(filter, raw, ctx, recall_dir, None)
+    present_with_search(filter, raw, ctx, recall_dir, None, None)
 }
 
 pub(crate) fn present_with_search(
@@ -232,8 +232,9 @@ pub(crate) fn present_with_search(
     ctx: &Ctx<'_>,
     recall_dir: Option<&Path>,
     search_format: Option<search_runs::Preview>,
+    focus: Option<search_runs::Focus<'_>>,
 ) -> Shown {
-    let mut shown = present_filtered(filter, raw, ctx, recall_dir, search_format);
+    let mut shown = present_filtered(filter, raw, ctx, recall_dir, search_format, focus);
     let summary_tail = crate::collapse::encode_summary(&shown.text);
     if let Some(text) = crate::collapse::replace(filter.repeat_collapse, raw, ctx, &shown.text) {
         shown.text = text;
@@ -248,9 +249,10 @@ fn present_filtered(
     ctx: &Ctx<'_>,
     recall_dir: Option<&Path>,
     search_format: Option<search_runs::Preview>,
+    focus: Option<search_runs::Focus<'_>>,
 ) -> Shown {
     let (body, fidelity) = shown_body(filter, raw, ctx);
-    if fidelity == Fidelity::Lossless {
+    if fidelity == Fidelity::Lossless && focus.is_none() {
         return pack(body, None, None);
     }
     let protect_search = filter.is_builtin_grep();
@@ -259,15 +261,38 @@ fn present_filtered(
     } else {
         Cow::Borrowed(raw)
     };
-    if body == raw {
-        return pack(lossless.into_owned(), None, None);
-    }
     let baseline = estimate_tokens(&lossless);
     let limit = if protect_search {
         search_token_limit(baseline)
     } else {
         Some(baseline)
     };
+    if let (Some(focus), Some(dir), Some(limit)) =
+        (focus.filter(|_| filter.loosen == 0), recall_dir, limit)
+    {
+        if let Some(preview) = budget::effective("grep", filter.budget.as_ref(), filter.loosen)
+            .and_then(|limits| {
+                search_runs::focused_preview(&lossless, &limits, focus, lossless.len())
+            })
+        {
+            if let Some(shown) = archive_preview(
+                preview,
+                raw,
+                filter,
+                ctx,
+                dir,
+                limit.min(estimate_token_len(search_runs::DISPLAY_BYTES)),
+            ) {
+                return shown;
+            }
+        }
+    }
+    if fidelity == Fidelity::Lossless {
+        return pack(body, None, None);
+    }
+    if body == raw {
+        return pack(lossless.into_owned(), None, None);
+    }
     let (Some(dir), Some(limit)) = (recall_dir, limit) else {
         return pack(lossless.into_owned(), None, None);
     };
