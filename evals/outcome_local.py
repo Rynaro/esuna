@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import tempfile
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +28,7 @@ REGULAR_SEARCH_REFERENCE = "esuna-runs"
 MULTI_FILE_REFERENCE = "esuna-baseline"
 UNHINTED_SAMPLE = "esuna-sample"
 PIPE_SEARCH_REFERENCE = "esuna-then"
+REPEATED_FOCUS_REFERENCE = "esuna-repeated"
 DIFF_HEADER = re.compile(r"([+-]) (Expected|Received)\s+\1 (\d+)")
 QUOTED = r'"(?:[^"\\]|\\.)*"'
 DIFF_VALUE = re.compile(rf"([+-])\s+({QUOTED}): ({QUOTED}),?")
@@ -49,9 +51,17 @@ class Task:
     key: str = ""
     source_files: tuple = ()
     focus: bool = False
+    keys: tuple = ()
+
+    @property
+    def literals(self):
+        return self.keys or ((self.key,) if self.key else ())
 
     @property
     def scoped_argv(self):
+        if self.keys:
+            patterns = tuple(arg for key in self.keys for arg in ("-e", key))
+            return (*RG_ARGV, *patterns, "--", *self.source_files)
         return (*RG_ARGV, self.key, *(self.source_files or (self.source_file,))) if self.key else ()
 
     def answer(self, view, workspace):
@@ -60,16 +70,22 @@ class Task:
         if self.source_files:
             rows = named_search_rows(view, self.source_files)
             if self.focus:
-                return [row for row in rows if self.key in row["text"]]
+                return [row for row in rows if any(key in row["text"] for key in self.literals)]
             return [row for row in rows if self.key in row["text"].split()]
         return search_answer(view, self.source_file, self.key)
 
-    def wrapper_args(self, arm):
-        if self.focus and arm == "esuna":
-            return ("--focus", self.key, "--")
-        if self.focus and arm == PIPE_SEARCH_REFERENCE:
-            return ("--then", f"grep -F -e {shlex.quote(self.key)}", "--")
-        return ()
+    def wrappers(self, arm):
+        if self.focus:
+            keys = self.literals
+            if arm == "esuna":
+                args = tuple(arg for key in keys for arg in ("--focus", key))
+                return ((*args, "--"),)
+            if arm == REPEATED_FOCUS_REFERENCE:
+                return tuple(("--focus", key, "--") for key in dict.fromkeys(keys))
+            if arm == PIPE_SEARCH_REFERENCE:
+                patterns = shlex.quote("\n".join(keys))
+                return (("--then", f"grep -F -e {patterns}", "--"),)
+        return ((),)
 
 
 def fragments(view):
@@ -386,8 +402,51 @@ def focus_search_tasks(root):
     yield make_task("focus-duplicate", "focus-duplicate", "refresh", key, files)
 
 
-def build_fixtures(root, *, search_sample=False, search_files=False, search_focus=False):
+def batch_search_tasks(root):
+    rng = random.Random(957721)
+    primary, secondary = "events/main.log", "events/relay:west.log"
+    ids = rng.sample(range(100000000, 999999999), 1320)
+    files = {
+        path: [f"handoff id={ident} slot={rng.randrange(9999):04d} ready" for ident in group]
+        for path, group in ((primary, ids[:660]), (secondary, ids[660:]))
+    }
+
+    def make_task(suffix, keys, changes=()):
+        records = {path: rows.copy() for path, rows in files.items()}
+        for path, offset, text in changes:
+            records[path][offset] = text
+        slug = f"batch-{suffix}"
+        write_search_files(root, slug, records)
+        task = Task(slug, slug, "search",
+                    f"Return the file, line number, and full record for each line containing "
+                    f"'handoff' and at least one of {', '.join(map(repr, keys))}.",
+                    (*RG_ARGV, "handoff", *records), 0, source_files=tuple(records),
+                    focus=True, keys=keys)
+        return task, [
+            {"path": path, "line": number, "text": text}
+            for path, rows in records.items()
+            for number, text in enumerate(rows, 1)
+            if "handoff" in text and any(key in text for key in keys)
+        ]
+
+    yield make_task("distinct", tuple(f"id={ids[i]}" for i in (261, 901, 1048)))
+    yield make_task("overlap", ("id=4105723", "id=410572319", "id=4105723"), (
+        (primary, 320, "handoff id=410572319 slot=7681 ready"),
+        (secondary, 449, "handoff id=410572389 slot=9276 ready"),
+    ))
+    yield make_task("missing", (f"id={ids[286]}", "id=000000000", f"id={ids[1015]}"))
+    yield make_task("scope", ("tag=[batch.47]+", "-ref/41?"), (
+        (primary, 288, "handoff tag=[batch.47]+ queued"),
+        (secondary, 329, "handoff -ref/41? queued"),
+        (secondary, 463, "retained tag=[batch.47]+ queued"),
+    ))
+
+
+def build_fixtures(root, *, search_sample=False, search_files=False, search_focus=False,
+                   search_batch=False):
     root.mkdir()
+    if search_batch:
+        return tuple(batch_search_tasks(root))
     if search_focus:
         return tuple(focus_search_tasks(root))
     if search_files:
@@ -419,6 +478,20 @@ def write_json(path, data):
     return sha256(path.read_bytes())
 
 
+def combine_search_rows(responses):
+    """Keep the highest count of each exact row seen in any single display."""
+    maximum, combined = Counter(), []
+    for rows in responses:
+        counts = Counter()
+        for row in rows:
+            identity = row["path"], row["line"], row["text"]
+            counts[identity] += 1
+            if counts[identity] > maximum[identity]:
+                combined.append(row)
+        maximum |= counts
+    return combined
+
+
 def collect_attempt(task, case_dir, fixtures, arm, binaries, tools, cap, timeout, *,
                     search_mode=None):
     shutil.copytree(fixtures / task.id, case_dir)
@@ -426,66 +499,94 @@ def collect_attempt(task, case_dir, fixtures, arm, binaries, tools, cap, timeout
     for tool, executable in tools.items():
         launcher(case_dir, tool, executable)
     command = task.scoped_argv if arm == "targeted" else task.argv
-    wrapper = task.wrapper_args(arm)
-    argv = invocation(arm, binaries.get(arm), (*wrapper, *command))
+    wrappers = task.wrappers(arm)
     env = fixture_env(case_dir)
     env["ESUNA_HISTORY"] = "0"
     if "jest" in tools and arm in ("esuna", SEARCH_RUNS_REFERENCE, REGULAR_SEARCH_REFERENCE):
         env["ESUNA_JEST_ASSERTIONS"] = "1"
     if search_mode is not None and task.kind == "search":
         env["ESUNA_SEARCH_RUNS"] = search_mode
-    result = run(argv, env, case_dir, timeout)
-    captured = result.record(cap)
+    results = [run(invocation(arm, binaries.get(arm), (*wrapper, *command)),
+                   env, case_dir, timeout) for wrapper in wrappers]
+    calls = [result.record(cap) for result in results]
+    for call, wrapper in zip(calls, wrappers):
+        if wrapper:
+            call["wrapper_args"] = list(wrapper)
+    if len(calls) == 1:
+        captured = calls[0].copy()
+    else:
+        captured = {name: sum(call[name] for call in calls)
+                    for name in ("wall_ms", "stdout_bytes", "stderr_bytes", "projected_bytes")}
+        captured["wall_ms"] = round(captured["wall_ms"], 3)
+        captured["exit"] = calls[0]["exit"] if all(
+            call["exit"] == calls[0]["exit"] for call in calls
+        ) else None
+        captured["error"] = next((call["error"] for call in calls if call["error"]), None)
     captured["command"] = list(command)
-    if wrapper:
-        captured["wrapper_args"] = list(wrapper)
-    if result.error == "timeout":
+    if task.keys:
+        captured.update(command_calls=len(calls), calls=calls,
+                        broad_search_calls=0 if arm == "targeted" else len(calls))
+    if any(result.error == "timeout" for result in results):
         status = "timeout"
-    elif result.error or result.status != task.exit:
+    elif any(result.error or result.status != task.exit for result in results):
         status = "failed"
     else:
         status = "completed"
     answer = None
     if status == "completed":
-        view = project(result.streams, cap)
-        answer = task.answer(view, case_dir)
-        captured["uncapped_groups"] = len(task.answer(result.streams, case_dir))
+        views = [project(result.streams, cap) for result in results]
+        visible_answers = [task.answer(view, case_dir) for view in views]
+        raw_answers = [task.answer(result.streams, case_dir) for result in results]
+        if len(calls) > 1:
+            answer = combine_search_rows(visible_answers)
+            captured["uncapped_groups"] = len(combine_search_rows(raw_answers))
+        else:
+            answer = visible_answers[0]
+            captured["uncapped_groups"] = len(raw_answers[0])
         captured["observed_groups"] = len(answer)
         if task.source_files:
-            rows = list(named_search_rows(view, task.source_files))
+            rows = combine_search_rows(named_search_rows(view, task.source_files) for view in views)
             captured["visible_files"] = sorted({row["path"] for row in rows})
             if task.focus:
                 term = task.argv[len(RG_ARGV)]
                 captured["visible_context_rows"] = sum(
-                    term in row["text"] and task.key not in row["text"] for row in rows
+                    term in row["text"] and all(key not in row["text"] for key in task.literals)
+                    for row in rows
                 )
-                captured["visible_archive_receipt"] = visible_archive_receipt(view, case_dir)
+                receipts = [visible_archive_receipt(view, case_dir) for view in views]
+                captured["visible_archive_receipt"] = any(receipts)
+                if task.keys:
+                    for call, visible, receipt in zip(calls, visible_answers, receipts):
+                        call.update(observed_groups=len(visible), visible_archive_receipt=receipt)
     return ({
         "status": status, "answer": answer,
-        "elapsed_ms": captured["wall_ms"], "tool_calls": 1,
+        "elapsed_ms": captured["wall_ms"], "tool_calls": len(calls),
         "model_turns": None, "cost_usd_micros": None,
     }, captured)
 
 
 def collect(args):
-    search_only = args.search_files or args.search_focus
+    focused_search = args.search_focus or args.search_batch
+    search_only = args.search_files or focused_search
+    baseline_arm = REPEATED_FOCUS_REFERENCE if args.search_batch else MULTI_FILE_REFERENCE
     work = args.out
     work.mkdir()
     fixtures = work / "fixtures"
     task_answers = build_fixtures(fixtures, search_sample=args.search_sample,
                                   search_files=bool(args.search_files),
-                                  search_focus=bool(args.search_focus))
+                                  search_focus=bool(args.search_focus),
+                                  search_batch=bool(args.search_batch))
     tasks = [task for task, _ in task_answers]
     tools = {"rg": args.rg}
     if not search_only:
         tools.update(jest=args.jest_bin, node=args.node)
-    if args.search_focus:
+    if focused_search:
         tools["grep"] = args.grep
     binaries = {arm: path for arm, path in (
         ("esuna", args.esuna), ("rtk", args.rtk), ("tokf", args.tokf)) if path}
     broad_arms = ["native", *binaries]
     if search_only:
-        binaries[MULTI_FILE_REFERENCE] = search_only
+        binaries[baseline_arm] = search_only
     with tempfile.TemporaryDirectory(prefix="esuna-outcomes-") as directory:
         sandbox = Path(directory)
         (sandbox / "bin").mkdir()
@@ -504,17 +605,21 @@ def collect(args):
         if not search_only:
             arms["esuna"] += " ESUNA_JEST_ASSERTIONS=1"
         search_modes, search_references = {}, []
-        if args.search_focus:
-            search_references.extend((UNHINTED_SAMPLE, MULTI_FILE_REFERENCE, PIPE_SEARCH_REFERENCE))
+        if focused_search:
+            search_references.extend((UNHINTED_SAMPLE, baseline_arm, PIPE_SEARCH_REFERENCE))
             binaries[UNHINTED_SAMPLE] = binaries["esuna"]
-            binaries[PIPE_SEARCH_REFERENCE] = binaries[MULTI_FILE_REFERENCE]
+            binaries[PIPE_SEARCH_REFERENCE] = binaries[baseline_arm]
             arms[UNHINTED_SAMPLE] = arms["esuna"] + " ESUNA_SEARCH_RUNS=sample"
             arms[PIPE_SEARCH_REFERENCE] = (
-                f"{arms[MULTI_FILE_REFERENCE]} --then | grep sha256:{pins['grep']['sha256']}"
+                f"{arms[baseline_arm]} --then | grep sha256:{pins['grep']['sha256']}"
             )
-            arms[MULTI_FILE_REFERENCE] += " ESUNA_SEARCH_RUNS=sample"
             arms["esuna"] += " --focus"
-            search_modes.update({UNHINTED_SAMPLE: "sample", MULTI_FILE_REFERENCE: "sample"})
+            search_modes[UNHINTED_SAMPLE] = "sample"
+            if args.search_batch:
+                arms[baseline_arm] += " one --focus per distinct literal"
+            else:
+                arms[baseline_arm] += " ESUNA_SEARCH_RUNS=sample"
+                search_modes[baseline_arm] = "sample"
         elif args.search_runs or args.search_sample or args.search_files:
             mode = "1" if args.search_runs else "sample"
             search_modes["esuna"] = mode
@@ -540,13 +645,14 @@ def collect(args):
                         "display_limit": f"{args.host_bytes}-byte simulated head/tail projection"},
             "caches": [cache], "blocks": args.blocks, "max_retries": 0, "seed": args.seed,
             "tasks": [{"id": task.id, "workflow": task.workflow, "kind": task.kind,
-                       "arms": (broad_arms + (["targeted"] if task.key else [])
+                       "arms": (broad_arms + (["targeted"] if task.literals else [])
                                 + (search_references if task.kind == "search" else []))}
                       for task in tasks],
         }
         public_tasks = [{"id": task.id, "prompt": task.prompt, "kind": task.kind,
                          "fixture": f"fixtures/{task.id}", "first_command": task.argv,
-                         **({"scoped_native_control": task.scoped_argv} if task.key else {})}
+                         **({"scoped_native_control": task.scoped_argv} if task.literals else {}),
+                         **({"focus_literals": task.keys} if task.keys else {})}
                         for task in tasks]
         write_json(work / "tasks.json", public_tasks)
         oracle_sha = write_json(work / "oracle.json", {
@@ -599,6 +705,10 @@ def main():
         "--search-focus", type=executable, metavar="BASELINE_ESUNA",
         help="compare explicit search focus with ordinary search and known-key controls",
     )
+    search_modes.add_argument(
+        "--search-batch", type=executable, metavar="BASELINE_ESUNA",
+        help="compare batched search focus with repeated focus and one-pass literal controls",
+    )
     parser.add_argument("--blocks", type=bounded_int(1, 30), default=2)
     parser.add_argument("--seed", type=bounded_int(0, 2**64 - 1), default=20261213)
     parser.add_argument("--host-bytes", type=bounded_int(100, 1048576), default=4096)
@@ -606,9 +716,12 @@ def main():
     args = parser.parse_args()
     if not args.rg:
         parser.error("rg must be installed or supplied as an explicit path")
-    if args.search_focus and not args.grep:
-        parser.error("grep must be installed or supplied as an explicit path for --search-focus")
-    if not (args.search_files or args.search_focus) and (not args.jest_bin or not args.node):
+    if (args.search_focus or args.search_batch) and not args.grep:
+        mode = "--search-focus" if args.search_focus else "--search-batch"
+        parser.error(f"grep must be installed or supplied as an explicit path for {mode}")
+    if not (args.search_files or args.search_focus or args.search_batch) and (
+        not args.jest_bin or not args.node
+    ):
         parser.error("supply --jest-bin and install Node or supply --node")
     try:
         collect(args)
