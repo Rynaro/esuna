@@ -241,3 +241,96 @@ fn irregular_sample_keeps_exact_changes_and_balanced_edges() {
             .contains("lines omitted from sample"));
     }
 }
+
+#[test]
+fn irregular_multi_file_sample_keeps_small_file_changes_and_archive() {
+    let mut raw = String::new();
+    for row in 1..=650 {
+        let status = if row == 418 { 409 } else { 200 };
+        raw.push_str(&format!(
+            "east:edge.log:{row}:task request={} status={status}\r\n",
+            row * row % 701
+        ));
+    }
+    let small = ["notes.log:16:task accepted", "notes.log:27:task ready"];
+    for line in small {
+        raw.push_str(line);
+        raw.push_str("\r\n");
+    }
+    for row in 1..=560 {
+        let state = if row == 277 {
+            "error: retry requested"
+        } else {
+            "queued"
+        };
+        raw.push_str(&format!(
+            "west.log:{row}:task size={} state={state}\r\n",
+            row % 21
+        ));
+    }
+    let fixture = SearchFixture::new(&raw, "");
+    let args = [
+        "rg",
+        "-nH",
+        "task",
+        "east:edge.log",
+        "notes.log",
+        "west.log",
+    ];
+    let output = fixture
+        .command()
+        .env("ESUNA_SEARCH_RUNS", "sample")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let shown = String::from_utf8(output.stdout).unwrap();
+    assert!(shown.len() <= 4096, "{} bytes", shown.len());
+    let (body, receipt) = shown.split_once("\r\nraw: ").unwrap();
+    let mut current = 0;
+    for sentinel in [
+        "east:edge.log:1:",
+        "east:edge.log:418:",
+        "east:edge.log:650:",
+        small[0],
+        small[1],
+        "west.log:1:",
+        "west.log:277:",
+        "west.log:560:",
+    ] {
+        let line = raw.lines().find(|line| line.starts_with(sentinel)).unwrap();
+        let position = body[current..]
+            .find(line)
+            .unwrap_or_else(|| panic!("missing {line}"));
+        current += position + line.len();
+    }
+    assert!(body.contains("lines omitted from sample]\r\n"));
+    let mut accounted = 0;
+    for line in body.split("\r\n") {
+        if let Some(count) = line
+            .strip_prefix("… [")
+            .and_then(|line| line.strip_suffix(" lines omitted from sample]"))
+        {
+            accounted += count.parse::<usize>().unwrap();
+        } else if !line.is_empty() {
+            assert!(raw.lines().any(|original| original == line), "{line}");
+            accounted += 1;
+        }
+    }
+    assert_eq!(accounted, raw.lines().count());
+    let archive = receipt.split_once(" bytes=").unwrap().0;
+    let recall = fixture
+        .command()
+        .args(["recall", archive])
+        .output()
+        .unwrap();
+    assert!(recall.status.success());
+    assert_eq!(recall.stdout, raw.as_bytes());
+    for enabled in [false, true] {
+        let shown = fixture.run(enabled, &args);
+        assert!(!String::from_utf8(shown.stdout)
+            .unwrap()
+            .contains("lines omitted from sample"));
+    }
+}
