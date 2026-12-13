@@ -1,8 +1,47 @@
 # Recording a suite run
 
+For subprocess-only comparisons of first-view evidence, scoped recovery, and output size, see the [local matched benchmark](LOCAL_BENCHMARK.md). That runner uses a simulated display cap and makes no provider or solve claims.
+
 `esuna eval --suite` replays every scenario, then compares recorded provider usage when both arms have at least `min_runs` runs. Replay token figures are `ceil(bytes/4)`. That number is not a provider bill. A verdict is not a win while a scenario is `not recorded`.
 
 CI runs the suite on the checked-in files only. It does not call a provider and it does not use the network.
+
+## Local matched command comparisons
+
+`evals/task_bench.py` compares pinned command arms using reset workspaces, randomized matched blocks, exact evidence checks, expected exit status, and at most one eligible recovery. Its default 4,096-byte head/tail projection is a simulation. `--candidate-stream` adds the same candidate binary with live Cargo stderr and a disabled control for the slow Cargo-shaped cases.
+
+Install no project dependencies for the Python tests. They use the standard library:
+
+```sh
+python3 -B -m unittest discover -s evals -p test_task_bench.py
+```
+
+The evaluation session format can include an optional assertion evidence object on a command call. It names the output stream and exact test-associated lines:
+
+```json
+{
+  "command": "jest",
+  "stderr": "FAIL src/shipping.test.js\n  ● shipping › retains delivery window\n    Expected: 3\n    Received: 2\n      at Object.toBe (src/shipping.test.js:14:21)\n",
+  "exit": 1,
+  "assertion_evidence": {
+    "stream": "stderr",
+    "assertions": [
+      {
+        "test": "  ● shipping › retains delivery window",
+        "expected": ["    Expected: 3"],
+        "received": ["    Received: 2"],
+        "location": "      at Object.toBe (src/shipping.test.js:14:21)"
+      }
+    ],
+    "max_bytes": 4096,
+    "recover": true
+  }
+}
+```
+
+Each required line must be present in order within the named test block, with its exact location. Expected and received labels cannot reuse the same line. `max_bytes` applies a prefix cap at the last whole line for each response. When `recover` is true, the evaluator may read one archive only if the output contains its raw archive pointer. The report distinguishes raw first-view evidence, capped first-view evidence, recovered evidence, recovery calls, and recovery bytes.
+
+See [local comparison results](LOCAL_BENCHMARK.md) for pinned versions and reproduction commands.
 
 ## Reproducing replay aggregates
 

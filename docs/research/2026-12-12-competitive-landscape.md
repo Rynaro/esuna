@@ -18,6 +18,8 @@ The report distinguishes local measurements, published evidence, and proposals. 
 
 This was a source review and local, provider-free experiment. Competitor binaries were not installed or run. No paid model trials or live user transcripts were used. Esuna still lacks replicated, attributable provider runs for representative tasks and host-visible outputs under pinned host versions.
 
+Follow-up local comparisons, including pinned RTK and tokf binaries, are documented separately in the [local benchmark report](../../evals/LOCAL_BENCHMARK.md). They do not change the scope of this source review or establish provider outcomes.
+
 ## Current baseline and correction to the blueprint
 
 At the pinned checkout, `filters list --json` reports 34 built-in filters. The project has schema-v2 stages, failure-first output budgets, selected pipeline wrapping, trusted project filters, installer and doctor commands, four host integrations, local history and discovery, recall archives, FTS5 overflow search, repeat collapse, JSON evaluation output, and 14 replay scenarios. It also has an Apache-2.0 license, Linux and macOS CI, an MSRV check, and a tag-based release workflow. Indexed search and repeat collapse share the history setting. Disabling history leaves archive storage and recall available but disables FTS search and repeat collapse. Archive redaction is best-effort. See [Cargo.toml](../../Cargo.toml), [CI](../../.github/workflows/ci.yml), [release workflow](../../.github/workflows/release.yml), [filter reference](../FILTERS.md), and [CLI reference](../REFERENCE.md).

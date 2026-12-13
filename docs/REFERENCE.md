@@ -89,6 +89,20 @@ The `runs` table stores command class, filter id, exit status, elapsed time, byt
 
 `esuna hook` and `esuna rewrite` do not open the database.
 
+## Optional Jest assertion preview
+
+Set `ESUNA_JEST_ASSERTIONS=1` to enable the assertion preview for a direct failing Jest command with exit code 1 that matches Esuna's registered built-in Jest filter. The option recognizes Jest's default failure reporter. A preview keeps the test title, matching source frame, and literal changed values in supported flat object diffs. Nested or otherwise complex assertions are retained as whole assertion blocks when their contents and budget permit. The default preview body limit is 36 lines and 4,000 bytes before any raw-output pointer is added. Calibration can adjust the line budget. If a recognized complete block exceeds the budget, Esuna shows the full original output.
+
+Unrecognized reporter shapes, incomplete or ambiguous blocks, JSON mode, pipelines, and custom filters use the existing path. The opt-in does not invent or summarize values. Turn it off by unsetting the variable.
+
+## Optional live Cargo stderr
+
+Set `ESUNA_CARGO_LIVE_STDERR=1` for direct built-in `cargo test` commands, including `cargo +toolchain test`. Esuna forwards stderr as the child writes it. Safe stdout can still use the built-in Cargo filter while it stays within a 1 MiB capture bound.
+
+If stdout exceeds the bound, or stdout or stderr contains invalid UTF-8 or NUL, Esuna passes through the original streams and skips history and archive storage. When compaction is active, the recall archive contains stdout only. Live stderr is not archived, and may appear ahead of earlier stdout. If a parent process captures both streams, it should drain them concurrently.
+
+The option applies only to direct matching built-in Cargo test execution. Pipelines, custom filters, other Cargo commands, and disabled execution retain their usual behavior. Unset the variable to restore buffered execution. `ESUNA_DISABLED=1` remains the direct bypass for filtering and storage.
+
 ## Repeat summaries, history, and calibration
 
 Some filters can collapse a repeated run. This requires the filter's repeat-collapse option, a prior run with the same session (or time window), project, and normalized command within the configured window, matching exit status and raw bytes, and stdout that is not a terminal. The default window is 20 minutes. A summary can replace the shown body only when it costs no more estimated tokens than either the raw output or the output that would ordinarily have been shown. Shaper pipes are not collapsed.
@@ -108,6 +122,8 @@ Environment variables override settings in user configuration.
 | Variable or path | Purpose |
 |---|---|
 | `ESUNA_DISABLED=1` | Direct Esuna execution passes through original output and status without filtering, history, or archive writes. Disables command rewriting and hooks. Direct CLI execution also accepts `true`. |
+| `ESUNA_JEST_ASSERTIONS=1` | Opt in to complete assertion previews for supported direct built-in Jest failures |
+| `ESUNA_CARGO_LIVE_STDERR=1` | Opt in to live stderr for direct built-in `cargo test` |
 | `ESUNA_RECALL_DIR` | Choose the recall archive directory |
 | `ESUNA_RECALL_MAX_BYTES` | Total archive limit, default 256 MiB |
 | `ESUNA_RECALL_MAX_ENTRY_BYTES` | Maximum uncompressed entry, default 32 MiB |
