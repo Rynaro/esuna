@@ -20,6 +20,7 @@ JEST_ARGV = (
     "--config", '{"testEnvironment":"node"}', "--runTestsByPath",
 )
 RG_ARGV = ("rg", "--color=never", "--no-heading", "--with-filename", "-n", "--fixed-strings")
+SEARCH_RUNS_REFERENCE = "esuna-default"
 DIFF_HEADER = re.compile(r"([+-]) (Expected|Received)\s+\1 (\d+)")
 QUOTED = r'"(?:[^"\\]|\\.)*"'
 DIFF_VALUE = re.compile(rf"([+-])\s+({QUOTED}): ({QUOTED}),?")
@@ -217,7 +218,8 @@ def write_json(path, data):
     return sha256(path.read_bytes())
 
 
-def collect_attempt(task, case_dir, fixtures, arm, binaries, tools, cap, timeout):
+def collect_attempt(task, case_dir, fixtures, arm, binaries, tools, cap, timeout, *,
+                    search_runs=False):
     shutil.copytree(fixtures / task.id, case_dir)
     (case_dir / "bin").mkdir()
     for tool in ("rg", "jest", "node"):
@@ -226,8 +228,10 @@ def collect_attempt(task, case_dir, fixtures, arm, binaries, tools, cap, timeout
     argv = invocation(arm, binaries.get(arm), command)
     env = fixture_env(case_dir)
     env["ESUNA_HISTORY"] = "0"
-    if arm == "esuna":
+    if arm in ("esuna", SEARCH_RUNS_REFERENCE):
         env["ESUNA_JEST_ASSERTIONS"] = "1"
+    if search_runs and arm == "esuna" and task.kind == "search":
+        env["ESUNA_SEARCH_RUNS"] = "1"
     result = run(argv, env, case_dir, timeout)
     captured = result.record(cap)
     captured["command"] = list(command)
@@ -274,6 +278,10 @@ def collect(args):
             pin = pins[name]
             arms[name] = f"{pin['version']} sha256:{pin['sha256']}"
         arms["esuna"] += " ESUNA_JEST_ASSERTIONS=1"
+        if args.search_runs:
+            binaries[SEARCH_RUNS_REFERENCE] = binaries["esuna"]
+            arms[SEARCH_RUNS_REFERENCE] = arms["esuna"]
+            arms["esuna"] += " ESUNA_SEARCH_RUNS=1 (search only)"
 
         cache = "fresh-local-state"
         plan = {
@@ -283,7 +291,10 @@ def collect(args):
                         "display_limit": f"{args.host_bytes}-byte simulated head/tail projection"},
             "caches": [cache], "blocks": args.blocks, "max_retries": 0, "seed": args.seed,
             "tasks": [{"id": task.id, "workflow": task.workflow, "kind": task.kind,
-                       "arms": broad_arms + (["targeted"] if task.key else [])} for task in tasks],
+                       "arms": (broad_arms + (["targeted"] if task.key else [])
+                                + ([SEARCH_RUNS_REFERENCE]
+                                   if args.search_runs and task.kind == "search" else []))}
+                      for task in tasks],
         }
         public_tasks = [{"id": task.id, "prompt": task.prompt, "kind": task.kind,
                          "fixture": f"fixtures/{task.id}", "first_command": task.argv,
@@ -302,7 +313,8 @@ def collect(args):
                             "arm": arm, "order": order}
                     case_dir = sandbox / f"{block:02d}-{task.id}-{order}"
                     submitted, observed = collect_attempt(
-                        task, case_dir, fixtures, arm, binaries, tools, args.host_bytes, args.timeout
+                        task, case_dir, fixtures, arm, binaries, tools, args.host_bytes, args.timeout,
+                        search_runs=args.search_runs,
                     )
                     records.append({**cell, "attempts": [submitted]})
                     observations.append({**cell, **observed})
@@ -321,6 +333,10 @@ def main():
     parser.add_argument("--node", type=executable, default=shutil.which("node"))
     parser.add_argument("--rtk", type=executable)
     parser.add_argument("--tokf", type=executable)
+    parser.add_argument(
+        "--search-runs", action="store_true",
+        help="enable ESUNA_SEARCH_RUNS=1 for Esuna search and add a same-binary default arm",
+    )
     parser.add_argument("--blocks", type=bounded_int(1, 30), default=2)
     parser.add_argument("--seed", type=bounded_int(0, 2**64 - 1), default=20261213)
     parser.add_argument("--host-bytes", type=bounded_int(100, 1048576), default=4096)
