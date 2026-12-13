@@ -79,6 +79,10 @@ Repeated `--fixed-strings` flags select a union of known literals from one store
 
 Opt-in `--page` starts an ordered literal lookup that returns complete matching physical rows with a continuation cursor. Repeat the same archive and literal set with `--cursor TOKEN` to continue. Each page rereads and validates the archive, and stale content or literals are rejected. If a page cannot fit its next row and cursor, Esuna gives a larger `--max-bytes N` retry hint when space permits. Local synthetic comparisons recovered all rows in 35/35 cases at a 4,000-byte cap in 70 calls. At 256 bytes, paging used 836 calls and remained exact. These local screens do not measure model outcomes or provider cost. See [paginated archive recovery](../evals/OUTCOMES.md#paginated-archive-recovery) and [CLI reference](REFERENCE.md#ordered-literal-recall-pages).
 
+## Stage 12 — persistent page sessions
+
+Opt-in `--page-session` loads, validates, and searches one archive snapshot while a caller requests one bounded page at a time. Each newline on stdin advances one page, and the ordinary cursor remains available if the session ends early. On a 5.68 MB synthetic gzip log with 275 sparse matches and 13 pages, median local recovery time fell from 273 ms to 32 ms with history enabled. A single 131,072-byte response took 16 ms. The 18 KB control showed little session benefit. The comparison measured local archive recovery and excluded time between user requests. See [persistent page-session results](../evals/OUTCOMES.md#persistent-page-session) and [CLI reference](REFERENCE.md#persistent-page-session).
+
 ## Next checks and rollback
 
 - Measure supported hosts’ actual visible output and concurrent draining of stdout and stderr.

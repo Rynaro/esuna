@@ -10,7 +10,7 @@ This page covers details for people configuring Esuna, reviewing its data handli
 | `esuna --focus LITERAL [--focus LITERAL ...] -- rg -n [args...]` | Prioritize numbered payload rows containing any known literal while preserving the original search. Also supports `grep` |
 | `esuna rewrite -- <command>` | Print a rewritten command for a host to execute |
 | `esuna --then '<shaper>' [--] <tool> [args...]` | Run a tool, then apply `head`, `tail`, or `grep` to stdout. The shaper still runs when output filtering is disabled or unsafe |
-| `esuna recall <hash\|prefix\|path>` | Read archived output. Supports `--list [--json]`, `--prune`, `--lines A:B`, `--head N`, `--tail N`, `--grep RE`, and bounded, repeatable `--fixed-strings LITERAL` with opt-in `--page` pagination |
+| `esuna recall <hash\|prefix\|path>` | Read archived output. Supports `--list [--json]`, `--prune`, `--lines A:B`, `--head N`, `--tail N`, `--grep RE`, and bounded, repeatable `--fixed-strings LITERAL` with opt-in `--page` or `--page-session` pagination |
 | `esuna query <hash\|prefix> <terms...>` | Search an available overflow index. Supports `--limit`, `--context`, `--max-bytes`, `--regex`, `--fts`, and `--json` |
 | `esuna trust [--path dir] [--yes]` | Approve project-local filters |
 | `esuna trust --status [--json]` | Check whether project-local filters are trusted |
@@ -107,6 +107,18 @@ esuna recall 3041fb06 --fixed-strings 'request.id=7821' --fixed-strings 'request
 ```
 
 Exit 3 with a cursor means more rows remain. Exit 0 means the archive is exhausted. If the next row and cursor cannot fit, Esuna prints no rows and provides a sufficient `--max-bytes N` hint only when it fits. Retry the same page with that larger cap. The cap covers stdout and stderr together. Exit 1 with no output means no matches. See the [local page comparison](../evals/OUTCOMES.md#paginated-archive-recovery).
+
+### Persistent page session
+
+Use `--page-session` with repeatable `--fixed-strings` to keep one decoded, validated archive snapshot in memory while requesting pages. Esuna prints the first page immediately. After a partial page it writes the usual `--cursor TOKEN` line to stderr and waits for one newline on stdin. Press Enter to request exactly one more page. LF or CRLF works. EOF ends the session with exit 3. Replace `--page-session` with `--cursor TOKEN` from stderr to resume in a separate process against the current archive. A blocked first page exits 3 without advancing. Retry with a larger `--max-bytes N` and the same `--page-session` flag, or use the preceding cursor after a later page is blocked. Invalid input exits 1. History records each page that delivers rows when enabled.
+
+Changes to or removal of the archive while the session waits do not affect its in-memory snapshot. A later `--cursor` command rereads and validates current decoded content. If the initial request finds no matches, Esuna exits 1 silently. The byte cap applies to each emitted page, including its cursor line. For exact byte capture over pipes, drain stdout and stderr concurrently, then send one newline only after receiving the cursor. A terminal may echo input or translate newlines.
+
+```sh
+esuna recall 3041fb06 --fixed-strings 'request.id=7821' --fixed-strings 'request.id=9934' --page-session --max-bytes 4000
+```
+
+Exit 0 means the session exhausted matching rows. The existing `--page` and `--cursor` flow remains useful for hosts that start a separate process per response. See the [local page-session results](../evals/OUTCOMES.md#persistent-page-session).
 
 ## Optional Jest assertion preview
 
