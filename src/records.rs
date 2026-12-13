@@ -3,13 +3,13 @@ mod page;
 
 pub(crate) use page::{PageMetadata, RowPage};
 
-use flate2::read::GzDecoder;
+use flate2::read::MultiGzDecoder;
 use json::{equal, validate, Pointer};
 use serde::Serialize;
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::Path;
 
 const MAX_INPUT: u64 = 32 * 1024 * 1024;
@@ -133,7 +133,7 @@ pub(crate) fn read_input(file: Option<&str>, archive: Option<&str>) -> Result<Ve
         let path = crate::recall::resolve(&crate::recall::recall_dir(), reference)?;
         let file = File::open(&path).map_err(|err| err.to_string())?;
         if path.extension().is_some_and(|ext| ext == "gz") {
-            return read_bounded(GzDecoder::new(file));
+            return read_bounded(MultiGzDecoder::new(file));
         }
         return read_bounded(file);
     }
@@ -163,24 +163,6 @@ struct Report {
     page: PageMetadata,
 }
 
-#[derive(Serialize)]
-struct Row<'a> {
-    index: usize,
-    #[serde(flatten)]
-    record: Record<'a>,
-}
-
-#[derive(Serialize)]
-#[serde(untagged)]
-enum Record<'a> {
-    Value {
-        value: Box<RawValue>,
-    },
-    Fields {
-        fields: BTreeMap<&'a str, Box<RawValue>>,
-    },
-}
-
 fn add_row<'a>(
     options: &Options<'a>,
     page: &mut RowPage,
@@ -196,22 +178,47 @@ fn add_row<'a>(
         }
     }
 
-    page.push(|| {
-        let record = if options.fields.is_empty() {
-            Record::Value {
-                value: json::compact(raw)?,
+    // Validate each matched row's projection, including rows after this page.
+    // Borrow the selected values so overlapping pointers do not duplicate input.
+    let fields = if options.fields.is_empty() {
+        None
+    } else {
+        let mut fields = BTreeMap::new();
+        for pointer in &options.fields {
+            if let Some(value) = pointer.get(raw)? {
+                fields.insert(pointer.name(), value);
             }
-        } else {
-            let mut fields = BTreeMap::new();
-            for pointer in &options.fields {
-                if let Some(value) = pointer.get(raw)? {
-                    fields.insert(pointer.name(), json::compact(value)?);
-                }
-            }
-            Record::Fields { fields }
-        };
-        Ok(Row { index, record })
+        }
+        Some(fields)
+    };
+    page.push_rendered(|writer| {
+        write_record(writer, index, raw, fields.as_ref()).map_err(|err| err.to_string())
     })
+}
+
+fn write_record(
+    writer: &mut dyn Write,
+    index: usize,
+    raw: &RawValue,
+    fields: Option<&BTreeMap<&str, &RawValue>>,
+) -> io::Result<()> {
+    write!(writer, r#"{{"index":{index}"#)?;
+    if let Some(fields) = fields {
+        writer.write_all(br#","fields":{"#)?;
+        for (index, (pointer, value)) in fields.iter().enumerate() {
+            if index > 0 {
+                writer.write_all(b",")?;
+            }
+            serde_json::to_writer(&mut *writer, pointer)?;
+            writer.write_all(b":")?;
+            json::write_compact(writer, value)?;
+        }
+        writer.write_all(b"}")?;
+    } else {
+        writer.write_all(br#","value":"#)?;
+        json::write_compact(writer, raw)?;
+    }
+    writer.write_all(b"}")
 }
 
 pub(crate) fn run(args: &[String]) -> Result<i32, String> {

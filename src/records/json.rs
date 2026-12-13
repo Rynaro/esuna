@@ -2,6 +2,7 @@ use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::{self, Write};
 
 const MAX_DEPTH: usize = 128;
 
@@ -185,11 +186,12 @@ pub(super) fn validate(text: &str) -> Result<&RawValue, String> {
     Ok(raw)
 }
 
-pub(super) fn compact(raw: &RawValue) -> Result<Box<RawValue>, String> {
-    let mut data = Vec::with_capacity(raw.get().len());
+pub(super) fn write_compact(writer: &mut dyn Write, raw: &RawValue) -> io::Result<()> {
+    let text = raw.get().as_bytes();
+    let mut start = 0;
     let mut quoted = false;
     let mut escaped = false;
-    for byte in raw.get().bytes() {
+    for (index, &byte) in text.iter().enumerate() {
         if quoted {
             if escaped {
                 escaped = false;
@@ -201,12 +203,13 @@ pub(super) fn compact(raw: &RawValue) -> Result<Box<RawValue>, String> {
         } else if byte == b'"' {
             quoted = true;
         } else if whitespace(byte) {
-            continue;
+            if start < index {
+                writer.write_all(&text[start..index])?;
+            }
+            start = index + 1;
         }
-        data.push(byte);
     }
-    let text = String::from_utf8(data).map_err(|err| err.to_string())?;
-    RawValue::from_string(text).map_err(|err| err.to_string())
+    writer.write_all(&text[start..])
 }
 
 pub(super) fn equal(left: &RawValue, right: &RawValue) -> Result<bool, String> {

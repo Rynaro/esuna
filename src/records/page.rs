@@ -39,23 +39,42 @@ impl RowPage {
         &mut self,
         build_row: impl FnOnce() -> Result<T, String>,
     ) -> Result<(), String> {
+        self.push_rendered(|writer| {
+            serde_json::to_writer(writer, &build_row()?).map_err(|err| err.to_string())
+        })
+    }
+
+    pub(super) fn push_rendered(
+        &mut self,
+        render: impl FnOnce(&mut dyn Write) -> Result<(), String>,
+    ) -> Result<(), String> {
         self.matched += 1;
         if self.matched <= self.offset || self.exhausted {
             return Ok(());
         }
 
-        let row = serde_json::to_vec(&build_row()?).map_err(|err| err.to_string())?;
-        self.first_row_len.get_or_insert(row.len());
-        let needs_comma = !self.ends.is_empty();
-        if row.len().saturating_add(usize::from(needs_comma)) > self.cap - self.bytes.len() {
+        let start = self.bytes.len();
+        let comma = !self.ends.is_empty();
+        if comma && start == self.cap {
             self.exhausted = true;
             return Ok(());
         }
-        if needs_comma {
+        if comma {
             self.bytes.push(b',');
         }
-        self.bytes.extend(row);
-        self.ends.push(self.bytes.len());
+        let mut writer = RowWriter {
+            remaining: self.cap - self.bytes.len(),
+            bytes: &mut self.bytes,
+            len: 0,
+        };
+        render(&mut writer)?;
+        self.first_row_len.get_or_insert(writer.len);
+        if writer.len > writer.remaining {
+            self.bytes.truncate(start);
+            self.exhausted = true;
+        } else {
+            self.ends.push(self.bytes.len());
+        }
         Ok(())
     }
 
@@ -79,7 +98,7 @@ impl RowPage {
         let row_prefix = format!(",\"{row_key}\":[");
         let end = b"]}\n";
         let overhead = row_prefix.len() + end.len() - 1;
-        let length = |meta: &[u8], payload: usize| meta.len() + overhead + payload;
+        let length = |meta: &[u8], payload: usize| (meta.len() + overhead).saturating_add(payload);
         for returned in (0..=self.ends.len()).rev() {
             let bytes = returned.checked_sub(1).map_or(0, |last| self.ends[last]);
             let mut metadata = render(returned, None)?;
@@ -109,5 +128,28 @@ impl RowPage {
             return Ok(if returned == remaining { 0 } else { 3 });
         }
         Ok(3)
+    }
+}
+
+struct RowWriter<'a> {
+    bytes: &'a mut Vec<u8>,
+    len: usize,
+    remaining: usize,
+}
+
+impl Write for RowWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.len = self
+            .len
+            .checked_add(bytes.len())
+            .ok_or_else(|| io::Error::other("serialized row length overflowed"))?;
+        if self.len <= self.remaining {
+            self.bytes.extend_from_slice(bytes);
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }

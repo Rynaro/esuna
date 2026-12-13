@@ -228,6 +228,11 @@ fn rejects_entire_invalid_input_even_when_an_earlier_page_would_fit() {
             "duplicate member",
         ),
         (
+            &["--select", "/key", "--max-bytes", "150"][..],
+            &br#"[{"key":"first"},{"key":"second"},{"key":0,"\u006bey":1}]"#[..],
+            "duplicate member",
+        ),
+        (
             &["--where", "/nested", r#"{"key":1,"key":2}"#][..],
             &br#"{"nested":{"key":1,"key":2}}"#[..],
             "duplicate member",
@@ -257,7 +262,10 @@ fn opens_files_or_compressed_archives_without_history_side_effects() {
     fs::write(work.path().join("records.jsonl"), source).unwrap();
     let path = work.path().join(filename);
     let mut gzip = GzEncoder::new(File::create(&path).unwrap(), Compression::default());
-    gzip.write_all(source).unwrap();
+    gzip.write_all(b"{\"id\":\"a\"}\r\n").unwrap();
+    let file = gzip.finish().unwrap();
+    let mut gzip = GzEncoder::new(file, Compression::default());
+    gzip.write_all(b"{\"id\":\"b\"}").unwrap();
     gzip.finish().unwrap();
     let before = fs::read(&path).unwrap();
     let file = run(work.path(), &["records.jsonl", "--format", "jsonl"], b"");
@@ -269,6 +277,18 @@ fn opens_files_or_compressed_archives_without_history_side_effects() {
     assert_eq!(parse(&file, 0, 4000), parse(&archive, 0, 4000));
     assert_eq!(before, fs::read(&path).unwrap());
     assert!(!work.path().join("data").exists());
+
+    let mut malformed = before;
+    malformed.extend_from_slice(b"corrupt trailing bytes");
+    fs::write(&path, malformed).unwrap();
+    let invalid = run(
+        work.path(),
+        &["--archive", "01234567", "--format", "jsonl"],
+        b"",
+    );
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(invalid.stdout.is_empty());
+    assert!(!invalid.stderr.is_empty());
 }
 
 #[test]
@@ -277,7 +297,12 @@ fn rejects_input_past_the_decoded_size_limit() {
     let path = work.path().join("0123456789abcdef.raw.gz");
     let mut gzip = GzEncoder::new(File::create(path).unwrap(), Compression::fast());
     let block = vec![b' '; 1024 * 1024];
-    for _ in 0..32 {
+    for _ in 0..16 {
+        gzip.write_all(&block).unwrap();
+    }
+    let file = gzip.finish().unwrap();
+    let mut gzip = GzEncoder::new(file, Compression::fast());
+    for _ in 0..16 {
         gzip.write_all(&block).unwrap();
     }
     gzip.write_all(b"0").unwrap();
@@ -286,4 +311,36 @@ fn rejects_input_past_the_decoded_size_limit() {
     assert_eq!(result.status.code(), Some(1));
     assert!(result.stdout.is_empty());
     assert!(String::from_utf8_lossy(&result.stderr).contains("32 MiB"));
+}
+
+#[test]
+fn oversized_overlapping_fields_report_the_exact_retry_budget() {
+    let work = tempdir().unwrap();
+    let leaf = " escaped \" quote \\ slash \n and π ".repeat(512);
+    let mut input = json!(leaf);
+    let indices = 12;
+    for _ in 0..indices {
+        input = json!({"n":input});
+    }
+    let text = serde_json::to_vec_pretty(&input).unwrap();
+    let paths: Vec<_> = (0..=indices).map(|depth| "/n".repeat(depth)).collect();
+    let mut args: Vec<_> = paths.iter().flat_map(|path| ["--select", path]).collect();
+    args.extend(["--max-bytes", "4000"]);
+    let limited = run(work.path(), &args, &text);
+    let truncated = parse(&limited, 3, 4000);
+    assert_eq!(truncated["returned"], 0);
+    assert_eq!(truncated["next_offset"], 0);
+    assert_eq!(truncated["rows"], json!([]));
+
+    let required = truncated["required_bytes"].as_u64().unwrap() as usize;
+    assert!(required > text.len() * 10);
+    args.pop();
+    let exact = required.to_string();
+    args.push(&exact);
+    // Feed the large result through the normal pipe while the child writes it.
+    let retry = run(work.path(), &args, &text);
+    assert_eq!(retry.stdout.len(), required);
+    let complete = parse(&retry, 0, required);
+    assert_eq!(complete["rows"][0]["fields"][paths.last().unwrap()], leaf);
+    assert_eq!(complete["rows"][0]["fields"][""], input);
 }
