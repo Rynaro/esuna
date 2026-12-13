@@ -67,7 +67,11 @@ impl Evidence {
         }
         let unbounded = self.score_view(raw);
         for (i, (assertion, found)) in self.assertions.iter().zip(unbounded).enumerate() {
-            if !found || self.assertions[..i].contains(assertion) {
+            let overlapping_labels = assertion
+                .expected
+                .iter()
+                .any(|line| assertion.received.contains(line));
+            if !found || overlapping_labels || self.assertions[..i].contains(assertion) {
                 return Err(format!(
                     "assertion_evidence check {} does not match the original as a distinct assertion",
                     i + 1

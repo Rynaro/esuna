@@ -485,6 +485,7 @@ esuna {version} — filter agent command output
 
 ESUNA_DISABLED=1 skips command wrapping and output filtering.
 ESUNA_CARGO_LIVE_STDERR=1 forwards stderr live for direct built-in cargo test runs.
+ESUNA_JEST_ASSERTIONS=1 retains assertion details from the default Jest reporter.
 ESUNA_RECALL_DIR sets the archive directory.
 ESUNA_DATA_DIR sets the history directory. ESUNA_HISTORY=0 writes no database.
 ESUNA_PIPE_STATUS=shell keeps the shaper exit code. The default reports a non-zero tool status.

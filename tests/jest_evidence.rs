@@ -181,3 +181,15 @@ fn test_title_cannot_replace_location_or_bypass_cap() {
     assert_eq!(malformed.status.code(), Some(1), "{errors}");
     assert!(errors.contains("does not match the original"), "{errors}");
 }
+
+#[test]
+fn assertion_evidence_rejects_a_line_shared_by_both_labels() {
+    let home = tempfile::tempdir().unwrap();
+    let (stderr, mut assertions) = fixture(8, false);
+    assertions[0]["received"] = assertions[0]["expected"].clone();
+    let replay = session(home.path(), &stderr, &assertions, 4096, false);
+    let invalid = eval(home.path(), &replay, true);
+    assert_eq!(invalid.status.code(), Some(1));
+    let errors = String::from_utf8(invalid.stderr).unwrap();
+    assert!(errors.contains("does not match the original"), "{errors}");
+}

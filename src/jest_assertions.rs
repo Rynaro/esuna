@@ -10,6 +10,14 @@ static DIFF_HEADER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[-+] (?:Expected|Received)\s+[-+] (\d+)\s*$").unwrap());
 static SOURCE_FRAME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^at (?:.+ \()?(.+):[0-9]+:[0-9]+\)?$").unwrap());
+static SUITE_TIMING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r" \([0-9]+(?:\.[0-9]+)? s\)$").unwrap());
+static SCALAR_PROPERTY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"^"(?:[^"\\]|\\.)*": (?:"(?:[^"\\]|\\.)*"|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null|undefined|NaN|-?Infinity),?$"#,
+    )
+    .unwrap()
+});
 
 pub(crate) fn enabled() -> bool {
     std::env::var("ESUNA_JEST_ASSERTIONS").as_deref() == Ok("1")
@@ -33,7 +41,7 @@ pub(crate) fn compact(text: &str, budget: &Budget) -> Option<String> {
                 return None;
             }
             // Jest may append "(N s)" to a suite heading.
-            suite = Some(path.split_whitespace().next()?);
+            suite = Some(SUITE_TIMING.replace(path.trim(), "").replace('\\', "/"));
             suite_has_assertions = false;
             keep[i] = true;
         } else if line.starts_with("PASS ") || line.starts_with("Test Suites:") {
@@ -42,7 +50,7 @@ pub(crate) fn compact(text: &str, budget: &Budget) -> Option<String> {
             }
             suite = None;
         } else if line.starts_with("  ● ") {
-            let path = suite?;
+            let path = suite.as_deref()?;
             let end = lines[i + 1..]
                 .iter()
                 .position(|line| boundary(line))
@@ -91,12 +99,14 @@ fn boundary(line: &str) -> bool {
 }
 
 fn mark_assertion(lines: &[&str], keep: &mut [bool], suite: &str) -> bool {
+    let suite = suite.trim_start_matches("./");
     let Some(frame) = lines.iter().position(|line| {
         SOURCE_FRAME
             .captures(line.trim())
             .and_then(|found| found.get(1))
             .is_some_and(|path| {
                 let path = path.as_str().replace('\\', "/");
+                let path = path.trim_start_matches("./");
                 path == suite
                     || path
                         .strip_suffix(suite)
@@ -115,15 +125,16 @@ fn mark_assertion(lines: &[&str], keep: &mut [bool], suite: &str) -> bool {
     let details = &lines[anchor..frame];
     let selected = &mut keep[anchor..frame];
     let accepted = if details[0].trim_start().starts_with("Expected: ") {
-        if details
-            .get(1)
-            .is_some_and(|line| line.trim_start().starts_with("Received: "))
+        if !details[1..]
+            .iter()
+            .any(|line| line.trim_start().starts_with("Received: "))
         {
-            selected[..2].fill(true);
-            true
-        } else {
-            false
+            return false;
         }
+        // Jest can print either value across multiple physical lines.
+        // Keep the whole assertion body through its frame.
+        selected.fill(true);
+        true
     } else {
         mark_diff(details, selected)
     };
@@ -167,8 +178,37 @@ fn mark_diff(lines: &[&str], keep: &mut [bool]) -> bool {
     if (expected, received) != counts || counts.0 == 0 || counts.1 == 0 {
         return false;
     }
-    keep[..2].fill(true);
+    if shallow_object_diff(&lines[2..]) {
+        keep[..2].fill(true);
+    } else {
+        // Nesting and array indices depend on unchanged lines.
+        keep.fill(true);
+    }
     true
+}
+
+fn shallow_object_diff(lines: &[&str]) -> bool {
+    let mut lines = lines
+        .iter()
+        .map(|line| line.trim())
+        .skip_while(|line| line.is_empty());
+    if lines.next() != Some("Object {") {
+        return false;
+    }
+    for line in lines {
+        if line == "}" {
+            return true;
+        }
+        let line = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("+ "))
+            .unwrap_or(line)
+            .trim_start();
+        if !SCALAR_PROPERTY.is_match(line) {
+            return false;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -200,6 +240,8 @@ mod tests {
     fn rejects_unsupported_or_ambiguous_reports() {
         let raw = "FAIL src/math.test.js\n  ● math › adds\n    arbitrary test reporter details\n      at Object.toBe (src/math.test.js:4:21)\n";
         assert!(compact(raw, &Budget::default()).is_none());
+        let raw = "FAIL src/math.test.js\n  ● math › adds\n    Expected: 3\n    received value unavailable\n      at Object.toBe (src/math.test.js:4:21)\n";
+        assert!(compact(raw, &Budget::default()).is_none());
         let raw = "FAIL src/math.test.js\n  ● math › adds\n    - Expected  - 2\n    + Received  + 1\n    -   3\n    +   2\n      at Object.toBe (src/math.test.js:4:21)\n";
         assert!(compact(raw, &Budget::default()).is_none());
     }
@@ -212,5 +254,49 @@ mod tests {
             ..Budget::default()
         };
         assert_eq!(compact(raw, &budget).as_deref(), Some(raw));
+    }
+
+    #[test]
+    fn matches_root_and_space_containing_paths_without_dropping_the_timing() {
+        for (suite, frame) in [
+            ("./test.js", "test.js"),
+            ("a b/test.js (5.123 s)", "a b/test.js"),
+            ("./a b/test.js", "C:\\workspace\\a b\\test.js"),
+        ] {
+            let raw = format!(
+                "FAIL {suite}\n  ● checks the path\n    Expected: 3\n    Received: 2\n      at Object.toBe ({frame}:4:21)\n"
+            );
+            let preview = compact(&raw, &Budget::default()).unwrap();
+            assert!(preview.contains(&format!("FAIL {suite}\n")));
+            assert!(preview.contains(&format!("({frame}:4:21)")));
+        }
+    }
+
+    #[test]
+    fn preserves_a_multiline_received_value_even_when_it_exceeds_the_budget() {
+        let raw = format!(
+            "FAIL src/test.js\n  ● scenario\n    Expected: 42\n    Received: \"part_0\n{}    part_end\"\n\n      at Object.toEqual (src/test.js:2:36)\n",
+            "    continuation\n".repeat(45)
+        );
+        let budget = Budget {
+            max_lines: Some(36),
+            ..Budget::default()
+        };
+        assert_eq!(compact(&raw, &budget).as_deref(), Some(raw.as_str()));
+    }
+
+    #[test]
+    fn keeps_nested_field_names_with_their_changed_values() {
+        let raw = concat!(
+            "FAIL src/test.js\n  ● schedule\n    - Expected  - 2\n    + Received  + 2\n\n",
+            "      Object {\n        \"billing\": Object {\n",
+            "    -     \"schedule\": \"Monday\",\n    +     \"schedule\": \"Tuesday\",\n",
+            "        },\n        \"shipping\": Object {\n",
+            "    -     \"schedule\": \"Tuesday\",\n    +     \"schedule\": \"Monday\",\n",
+            "        },\n      }\n\n      at Object.toEqual (src/test.js:5:36)\n",
+        );
+        let preview = compact(raw, &Budget::default()).unwrap();
+        assert!(preview.contains("\"billing\": Object {\n    -     \"schedule\": \"Monday\""));
+        assert!(preview.contains("\"shipping\": Object {\n    -     \"schedule\": \"Tuesday\""));
     }
 }
