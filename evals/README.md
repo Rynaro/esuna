@@ -45,6 +45,25 @@ Each required line must be present in order within the named test block, with it
 
 See [local comparison results](LOCAL_BENCHMARK.md) for pinned versions and reproduction commands.
 
+## Structured output comparisons
+
+The 0.15 local screen compares complete first-view recovery against raw full-file recall with simulated head/tail display, a scoped Python search control, and Esuna. Reproduce the synthetic comparison with the older baseline from PR #15 and the 0.15.0 candidate using these arguments.
+
+```sh
+python3 -B evals/v1_bench.py \
+  --baseline /path/to/old/esuna \
+  --candidate /path/to/new/esuna \
+  --trials 5 --host-bytes 4000
+```
+
+Across 25 synthetic cases at 4,000 bytes, raw full-file recall completed 7/25 cases and returned 35/380 exact rows at 77,985 projected bytes. Scoped Python completed 20/25 cases with 298/380 exact rows at 35,801 bytes. Esuna completed 20/25 with 299/380 exact rows at 38,878 bytes. Scoped Python outperformed Esuna at 256 bytes. These results are specific to this fixture set and display simulation.
+
+Separate 800-byte runs began at offset zero and recovered all 380 exact rows in 94 responses. This measures pagination over the same fixture set, not agent behavior.
+
+The diagnostic check used four real tool-generated reports, 75 Cargo findings, 102 Ruff findings, 101 ESLint 9 findings, and 101 ESLint 10 findings. Across 379 findings, the normalized output totaled 62,735 bytes from 242,391 input bytes over 18 pages at the 4,000-byte cap. A jq projection check matched the selected fields. This verifies local parser behavior against these producer versions and reports. It does not establish general format coverage or preserve the producer's exit status.
+
+The benchmark compared baseline commit `5814b0a3c4d026d42bb78dbb0ccbdd8552e9fb11` with candidate `4d50ada`. The benchmark, report checks, and jq parity outputs are local artifacts. No provider calls or cost measurements were made.
+
 ## Reproducing replay aggregates
 
 Run this from the repository root with Cargo and `jq` installed. The fresh recall directory keeps archive path length stable for the replay output. The eval command adds `/eval` beneath `ESUNA_RECALL_DIR`, so use a 23-byte directory name as shown. Recall paths affect the displayed result.

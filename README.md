@@ -10,7 +10,14 @@ Put `esuna` before a command you already use.
 esuna cargo test
 ```
 
-Esuna keeps failures visible, trims repetitive output, and preserves exit status.
+Esuna keeps failures visible, trims repetitive output, and preserves exit status. The 0.15.0 release adds bounded records and diagnostics for JSON.
+
+```sh
+printf '%s\n' '{"results":[{"id":17,"status":"failed"}]}' |
+  esuna records --at /results --where /status '"failed"' --select /id --select /status
+```
+
+See the [compatibility guide](docs/COMPATIBILITY.md) for schemas, limits, upgrades, and install verification.
 
 | Measure | Before | With Esuna | Scope |
 |---|---:|---:|---|
@@ -20,13 +27,13 @@ Esuna keeps failures visible, trims repetitive output, and preserves exit status
 
 The median byte reduction was 41.9%. Large inputs skew the total. The `ceil(bytes / 4)` estimate is not a provider bill. Jest and Cargo improvements are opt-in with `ESUNA_JEST_ASSERTIONS=1` and `ESUNA_CARGO_LIVE_STDERR=1`. [See command examples](assets/output-comparison.svg).
 
-Esuna works from the shell and supports Claude Code, Codex, Cursor, and OpenCode.
+Esuna works from the shell and supports Claude Code, Codex, Cursor, and OpenCode. Host readiness checks inspect local configuration without starting a host.
 
-<p align="center"><a href="#quick-start">Quick start</a> · <a href="#agent-setup">Agent setup</a> · <a href="docs/REFERENCE.md">Reference</a> · <a href="evals/README.md">Evaluations</a> · <a href="docs/ROADMAP.md">Roadmap</a></p>
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#agent-setup">Agent setup</a> · <a href="docs/COMPATIBILITY.md">Compatibility</a> · <a href="docs/REFERENCE.md">Reference</a> · <a href="evals/README.md">Evaluations</a> · <a href="docs/ROADMAP.md">Roadmap</a></p>
 
 ## Quick start
 
-Install from source with Git and Rust 1.80 or newer.
+Install 0.15.0 from source with Git and Rust 1.80 or newer, or use a verified platform package when one is published. See the [compatibility guide](docs/COMPATIBILITY.md#install-and-verify-packages).
 
 ```sh
 git clone https://github.com/Rynaro/esuna.git
@@ -92,13 +99,19 @@ Apply the setup if the diff looks right.
 esuna init --agent codex
 ```
 
+Check the selected host's configuration on disk.
+
+```sh
+esuna doctor --agent codex --json --check
+```
+
 `esuna init` defaults to all supported agents at project scope. Hook errors fail open, and hooks do not widen permissions. See [hook setup and behavior](docs/HOOKS.md).
 
 Set `ESUNA_DISABLED=1` to skip wrapping. See [all hook options](docs/HOOKS.md#install-with-esuna-init).
 
 ## For contributors
 
-Esuna is an early Rust project, version 0.1.0, and is not published to crates.io. Run these common local checks.
+Esuna is not published to crates.io. Run these common local checks.
 
 ```sh
 cargo fmt --check

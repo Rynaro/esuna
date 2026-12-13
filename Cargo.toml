@@ -1,6 +1,6 @@
 [package]
 name = "esuna"
-version = "0.1.0"
+version = "0.15.0"
 edition = "2021"
 rust-version = "1.80"
 authors = ["Henrique A. Lavezzo"]
@@ -24,7 +24,7 @@ flate2 = "1"
 regex = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.10"
 toml = "0.8"
 

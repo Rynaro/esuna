@@ -189,7 +189,10 @@ fn doctor_succeeds_without_a_database_or_host_configs() {
         String::from_utf8_lossy(&done.stderr)
     );
     let text = String::from_utf8_lossy(&done.stdout);
-    assert!(text.contains("esuna 0.1.0"), "{text}");
+    assert!(
+        text.contains(concat!("esuna ", env!("CARGO_PKG_VERSION"))),
+        "{text}"
+    );
     assert!(text.contains("binary:"), "{text}");
     assert!(text.contains("claude: not installed"), "{text}");
     assert!(text.contains("cursor: not installed"), "{text}");

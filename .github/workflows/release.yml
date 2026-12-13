@@ -1,12 +1,13 @@
 name: release
 
 on:
+  pull_request:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   package:
@@ -14,50 +15,88 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-          - os: macos-13
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-15-intel
             target: x86_64-apple-darwin
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            version=$(bash scripts/package-release.sh version "$GITHUB_REF_NAME")
+          else
+            version=$(bash scripts/package-release.sh version)
+          fi
+          printf 'value=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }}
-      - name: Package
+        run: cargo build --release --locked --target "$RELEASE_TARGET"
+      - name: Package and verify the extracted binary
         shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
         run: |
-          set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          name="esuna-${tag}-${TARGET}"
-          stage="${RUNNER_TEMP}/${name}"
-          mkdir -p "${stage}"
-          cp "target/${TARGET}/release/esuna" "${stage}/esuna"
-          cp LICENSE README.md "${stage}/"
-          tar -C "${RUNNER_TEMP}" -czf "${name}.tar.gz" "${name}"
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
-          else
-            shasum -a 256 "${name}.tar.gz" > "${name}.tar.gz.sha256"
-          fi
+          bash scripts/package-release.sh package "$RELEASE_TARGET" \
+            "target/$RELEASE_TARGET/release/esuna" "$RUNNER_TEMP/esuna-release"
       - uses: actions/upload-artifact@v4
         with:
-          name: esuna-${{ github.ref_name }}-${{ matrix.target }}
+          name: esuna-v${{ steps.version.outputs.value }}-${{ matrix.target }}
           path: |
-            esuna-*.tar.gz
-            esuna-*.tar.gz.sha256
-      - name: Attach to GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
+            ${{ runner.temp }}/esuna-release/esuna-*.tar.gz
+            ${{ runner.temp }}/esuna-release/esuna-*.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify tag and manifest agree
+        id: version
+        shell: bash
+        run: |
+          version=$(bash scripts/package-release.sh version "$GITHUB_REF_NAME")
+          printf 'value=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: esuna-v${{ steps.version.outputs.value }}-*
+          path: ${{ runner.temp }}/esuna-release
+          merge-multiple: true
+      - name: Verify all packages before publishing
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 ||
-            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --notes "Esuna ${GITHUB_REF_NAME}. Not published to crates.io."
-          gh release upload "${GITHUB_REF_NAME}" esuna-*.tar.gz esuna-*.tar.gz.sha256 --clobber
+          output="$RUNNER_TEMP/esuna-release"
+          assets=()
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
+            x86_64-apple-darwin aarch64-apple-darwin; do
+            bash scripts/package-release.sh check "$target" "$output"
+            archive="$output/esuna-$GITHUB_REF_NAME-$target.tar.gz"
+            assets+=("$archive" "$archive.sha256")
+          done
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --generate-notes --title "Esuna $GITHUB_REF_NAME" \
+            "${assets[@]}"
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft=false

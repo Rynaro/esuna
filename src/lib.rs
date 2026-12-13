@@ -19,6 +19,7 @@ mod cmd_trust;
 mod collapse;
 mod config;
 mod db;
+mod diagnostics;
 mod discover;
 mod dsl;
 pub mod eval;
@@ -36,6 +37,7 @@ mod live_cargo;
 mod overflow;
 mod pipe;
 mod recall;
+mod records;
 pub mod redact;
 mod rewrite;
 mod search_runs;
@@ -77,6 +79,8 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
     match args[0].as_str() {
         "rewrite" => Ok(cmd_rewrite(&args[1..])),
         "recall" => cmd_recall(&args[1..]),
+        "records" => records::run(&args[1..]),
+        "diagnostics" => diagnostics::run(&args[1..]),
         "trust" => cmd_trust::cmd_trust(&args[1..]),
         "untrust" => cmd_trust::cmd_untrust(&args[1..]),
         "hook" => cmd_hook(&args[1..]),
@@ -544,6 +548,10 @@ esuna {version} — filter agent command output
                                  search an overflow index
                                  --limit 5 --context 2 --max-bytes 4000
                                  --regex --fts --json
+  esuna records [FILE|-]        select whole JSON or JSONL records within a byte cap
+                                 esuna records --help for selection and pagination
+  esuna diagnostics --format cargo|ruff|eslint [FILE|-]
+                                 extract whole findings and count identical repeats
   esuna trust [--path dir] [--yes]
                                  approve project .esuna filters
   esuna trust --status [--path dir] [--json]
@@ -567,7 +575,8 @@ esuna {version} — filter agent command output
   esuna calibrate [--since 30d] [--min-runs 20] [--threshold 0.15]
                                  dry-run; --apply writes calibration; --reset deletes it
                                  --json
-  esuna doctor                   binary, hooks, trust, database, recall, calibration
+  esuna doctor [--json] [--agent NAME] [--check]
+                                 inspect hook setup, trust, database, recall, calibration
 
 ESUNA_DISABLED=1 skips command wrapping and output filtering.
 ESUNA_CARGO_LIVE_STDERR=1 forwards stderr live for direct built-in cargo test runs.

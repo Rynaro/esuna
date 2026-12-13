@@ -1,14 +1,15 @@
-//! Install fail-open host hooks. Esuna entries are those whose command contains
-//! `esuna hook`. Every other entry is left in place.
+//! Install and inspect fail-open host hooks in each host's shell event.
 
+use serde::Serialize;
 use serde_json::{Map, Value};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 const PLUGIN: &str = include_str!("../hooks/opencode/esuna.ts");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Agent {
+pub(crate) enum Agent {
     Claude,
     Cursor,
     Codex,
@@ -16,11 +17,11 @@ enum Agent {
 }
 
 impl Agent {
-    fn all() -> &'static [Agent] {
+    pub(crate) fn all() -> &'static [Agent] {
         &[Agent::Claude, Agent::Cursor, Agent::Codex, Agent::OpenCode]
     }
 
-    fn parse(text: &str) -> Result<Option<Self>, String> {
+    pub(crate) fn parse(text: &str) -> Result<Option<Self>, String> {
         match text {
             "all" => Ok(None),
             "claude" => Ok(Some(Agent::Claude)),
@@ -33,12 +34,20 @@ impl Agent {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Agent::Claude => "claude",
             Agent::Cursor => "cursor",
             Agent::Codex => "codex",
             Agent::OpenCode => "opencode",
+        }
+    }
+
+    fn event(self) -> &'static str {
+        match self {
+            Agent::Cursor => "preToolUse",
+            Agent::Claude | Agent::Codex => "PreToolUse",
+            Agent::OpenCode => unreachable!("OpenCode uses a plugin"),
         }
     }
 }
@@ -102,16 +111,29 @@ pub fn run(args: &[String]) -> Result<i32, String> {
         Scope::Project => std::env::current_dir().map_err(|err| err.to_string())?,
         Scope::Global => home_dir()?,
     };
-    let mut printed = String::new();
+    let mut changes = Vec::new();
     for agent in selected {
-        let target = target_for(agent, scope, &root)?;
-        if uninstall {
-            apply_uninstall(&target, dry_run, &mut printed)?;
-        } else {
-            apply_install(&target, dry_run, &mut printed)?;
+        let target = target_for(agent, scope, &root);
+        if let Some(change) = plan_change(target, uninstall)? {
+            changes.push(change);
         }
     }
-    print!("{printed}");
+    if dry_run {
+        for change in changes {
+            print!(
+                "{}",
+                unified_diff(
+                    &change.target.display,
+                    change.current.as_deref().unwrap_or_default(),
+                    &change.next
+                )
+            );
+        }
+    } else {
+        for change in changes {
+            change.apply(uninstall)?;
+        }
+    }
     Ok(0)
 }
 
@@ -122,7 +144,7 @@ fn home_dir() -> Result<PathBuf, String> {
     }
 }
 
-fn target_for(agent: Agent, scope: Scope, root: &Path) -> Result<Target, String> {
+fn target_for(agent: Agent, scope: Scope, root: &Path) -> Target {
     let (rel, kind) = match (agent, scope) {
         (Agent::Claude, Scope::Project) => (".claude/settings.json".to_string(), Kind::Json),
         (Agent::Claude, Scope::Global) => (claude_global_rel(), Kind::Json),
@@ -146,12 +168,12 @@ fn target_for(agent: Agent, scope: Scope, root: &Path) -> Result<Target, String>
     } else {
         root.join(&rel)
     };
-    Ok(Target {
+    Target {
         agent,
         kind,
         path,
         display: rel,
-    })
+    }
 }
 
 fn claude_global_rel() -> String {
@@ -208,94 +230,206 @@ fn hook_command(agent: Agent) -> String {
     )
 }
 
-fn apply_install(target: &Target, dry_run: bool, printed: &mut String) -> Result<(), String> {
-    let next = match target.kind {
-        Kind::Plugin => plugin_body(&target.path)?,
-        Kind::Json => {
-            let current = read_optional(&target.path)?;
-            let mut value = parse_object(&current, &target.display)?;
-            install_json(target.agent, &mut value, !current.is_empty());
-            render_json(&value)
-        }
-    };
-    let current = read_optional(&target.path)?;
-    if current == next.as_bytes() {
-        return Ok(());
-    }
-    if dry_run {
-        printed.push_str(&unified_diff(&target.display, &current, next.as_bytes()));
-        return Ok(());
-    }
-    backup_once(&target.path)?;
-    atomic_write(&target.path, next.as_bytes())
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HookState {
+    Installed,
+    Missing,
+    Drifted,
+    Invalid,
+    Unreadable,
+    Unavailable,
 }
 
-fn plugin_body(path: &Path) -> Result<String, String> {
-    if path.is_file() {
-        let current = fs::read_to_string(path).map_err(|err| err.to_string())?;
-        if !current.contains("esuna hook") && current != PLUGIN {
-            return Err(format!(
-                "{} exists and is not an esuna plugin",
-                path.display()
-            ));
+impl HookState {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Installed => "installed",
+            Self::Missing => "not installed",
+            Self::Drifted => "drifted",
+            Self::Invalid => "invalid",
+            Self::Unreadable => "unreadable",
+            Self::Unavailable => "unavailable",
         }
     }
-    Ok(PLUGIN.to_string())
 }
 
-fn apply_uninstall(target: &Target, dry_run: bool, printed: &mut String) -> Result<(), String> {
-    if !target.path.is_file() {
-        return Ok(());
+#[derive(Serialize)]
+pub(crate) struct HookScope {
+    pub path: Option<String>,
+    pub status: HookState,
+}
+
+impl HookScope {
+    fn inspect(target: Target) -> Self {
+        let status = match read_optional(&target.path) {
+            Ok(None) => HookState::Missing,
+            Ok(Some(bytes)) => match target.kind {
+                Kind::Plugin if bytes == PLUGIN.as_bytes() => HookState::Installed,
+                Kind::Plugin if std::str::from_utf8(&bytes).is_err() => HookState::Invalid,
+                Kind::Plugin => HookState::Drifted,
+                Kind::Json => match parse_object(&bytes, &target.display) {
+                    Ok(value) => {
+                        let view = JsonHook::new(target.agent);
+                        if view.validate(&value).is_err() {
+                            HookState::Invalid
+                        } else if view.configured(&value) {
+                            HookState::Installed
+                        } else {
+                            HookState::Drifted
+                        }
+                    }
+                    Err(_) => HookState::Invalid,
+                },
+            },
+            Err(_) => HookState::Unreadable,
+        };
+        Self {
+            path: Some(target.path.display().to_string()),
+            status,
+        }
     }
-    let current = fs::read(&target.path).map_err(|err| err.to_string())?;
+}
+
+#[derive(Serialize)]
+pub(crate) struct HostStatus {
+    pub agent: &'static str,
+    pub status: HookState,
+    pub project: HookScope,
+    pub global: HookScope,
+    setup: [&'static str; 5],
+}
+
+pub(crate) fn inspect_host(agent: Agent, cwd: &Path, home: Option<&Path>) -> HostStatus {
+    let project = HookScope::inspect(target_for(agent, Scope::Project, cwd));
+    let global = home
+        .map(|root| HookScope::inspect(target_for(agent, Scope::Global, root)))
+        .unwrap_or(HookScope {
+            path: None,
+            status: HookState::Unavailable,
+        });
+    let status = [
+        HookState::Invalid,
+        HookState::Unreadable,
+        HookState::Installed,
+        HookState::Drifted,
+        HookState::Missing,
+        HookState::Unavailable,
+    ]
+    .into_iter()
+    .find(|state| *state == project.status || *state == global.status)
+    .expect("all states covered");
+    HostStatus {
+        agent: agent.name(),
+        status,
+        project,
+        global,
+        setup: ["esuna", "init", "--agent", agent.name(), "--dry-run"],
+    }
+}
+
+struct Change {
+    target: Target,
+    current: Option<Vec<u8>>,
+    next: Vec<u8>,
+}
+
+impl Change {
+    fn apply(&self, uninstall: bool) -> Result<(), String> {
+        let path = &self.target.path;
+        if read_setup_target(path)? != self.current {
+            return Err(format!("{} changed during setup", path.display()));
+        }
+        if !uninstall {
+            if let Some(original) = &self.current {
+                backup_once(path, original)?;
+            }
+        }
+        if self.next.is_empty() {
+            fs::remove_file(path).map_err(|err| err.to_string())
+        } else {
+            atomic_write(path, &self.next)
+        }
+    }
+}
+
+fn plan_change(target: Target, uninstall: bool) -> Result<Option<Change>, String> {
+    let current = read_setup_target(&target.path)?;
+    if uninstall && current.is_none() {
+        return Ok(None);
+    }
     let next = match target.kind {
         Kind::Plugin => {
-            let text = String::from_utf8_lossy(&current);
-            if !text.contains("esuna hook") {
-                return Ok(());
+            if let Some(bytes) = current.as_deref() {
+                if bytes != PLUGIN.as_bytes() {
+                    if uninstall {
+                        return Ok(None);
+                    }
+                    return Err(format!(
+                        "{} contains a different plugin",
+                        target.path.display()
+                    ));
+                }
+                if !uninstall {
+                    return Ok(None);
+                }
+                restored_bytes(&target.path, None)?
+            } else {
+                PLUGIN.as_bytes().to_vec()
             }
-            restored_bytes(&target.path, &current, None)?
         }
         Kind::Json => {
-            let mut value = parse_object(&current, &target.display)?;
-            strip_tree(&mut value);
-            restored_bytes(&target.path, &current, Some(&value))?
+            let mut value = match current.as_deref() {
+                Some(bytes) => parse_object(bytes, &target.display)?,
+                None => json_object(),
+            };
+            let view = JsonHook::new(target.agent);
+            view.validate(&value)
+                .map_err(|err| format!("{}: {err}", target.display))?;
+            if uninstall {
+                if !view.remove(&mut value) {
+                    return Ok(None);
+                }
+                restored_bytes(&target.path, Some((&view, &value)))?
+            } else {
+                if view.configured(&value) {
+                    return Ok(None);
+                }
+                view.install(&mut value);
+                render_json(&value).into_bytes()
+            }
         }
     };
-    if current == next {
-        return Ok(());
-    }
-    if dry_run {
-        printed.push_str(&unified_diff(&target.display, &current, &next));
-        return Ok(());
-    }
-    if next.is_empty() {
-        fs::remove_file(&target.path).map_err(|err| err.to_string())?;
-        return Ok(());
-    }
-    atomic_write(&target.path, &next)
+    Ok(Some(Change {
+        target,
+        current,
+        next,
+    }))
 }
 
-fn restored_bytes(
-    path: &Path,
-    current: &[u8],
-    stripped: Option<&Value>,
-) -> Result<Vec<u8>, String> {
+fn restored_bytes(path: &Path, stripped: Option<(&JsonHook, &Value)>) -> Result<Vec<u8>, String> {
     let bak = bak_path(path);
-    if bak.is_file() {
+    if fs::symlink_metadata(&bak).is_ok_and(|meta| meta.is_file()) {
         let original = fs::read(&bak).map_err(|err| err.to_string())?;
-        if let Some(stripped) = stripped {
-            if let Ok(bak_value) = serde_json::from_slice::<Value>(&original) {
-                if &bak_value == stripped || bak_value == prune_empty(stripped) {
+        if let Some((view, stripped)) = stripped {
+            if let Ok(mut backup) = parse_object(&original, "backup") {
+                if &backup == stripped {
                     return Ok(original);
                 }
+                if view.validate(&backup).is_ok() {
+                    view.install(&mut backup);
+                    view.remove(&mut backup);
+                    if &backup == stripped {
+                        return Ok(original);
+                    }
+                }
             }
-        } else if String::from_utf8_lossy(current).contains("esuna hook") {
+        } else {
             return Ok(original);
         }
     }
-    if let Some(stripped) = stripped {
-        if disposable(stripped) {
+    if let Some((view, stripped)) = stripped {
+        if view.disposable(stripped) {
             return Ok(Vec::new());
         }
         return Ok(render_json(stripped).into_bytes());
@@ -303,156 +437,178 @@ fn restored_bytes(
     Ok(Vec::new())
 }
 
-fn disposable(value: &Value) -> bool {
-    let Some(obj) = value.as_object() else {
-        return false;
-    };
-    for (key, child) in obj {
-        match key.as_str() {
-            "version" => {}
-            "hooks" => {
-                if !hooks_empty(child) {
-                    return false;
-                }
-            }
-            _ => return false,
+struct JsonHook {
+    agent: Agent,
+    command: String,
+    direct_command: String,
+}
+
+impl JsonHook {
+    fn new(agent: Agent) -> Self {
+        Self {
+            agent,
+            command: hook_command(agent),
+            direct_command: format!("esuna hook {}", agent.name()),
         }
     }
-    true
-}
 
-fn hooks_empty(value: &Value) -> bool {
-    let Some(obj) = value.as_object() else {
-        return false;
-    };
-    obj.values().all(|child| match child {
-        Value::Array(items) => items.is_empty(),
-        Value::Object(map) => map.is_empty(),
-        _ => false,
-    })
-}
-
-fn install_json(agent: Agent, root: &mut Value, file_existed: bool) {
-    let command = hook_command(agent);
-    if json_has_hook(root, agent.name()) {
-        return;
+    fn event(&self) -> &'static str {
+        self.agent.event()
     }
-    match agent {
-        Agent::Cursor => install_cursor(root, &command, file_existed),
-        Agent::Claude | Agent::Codex => install_matcher(root, "PreToolUse", &command),
-        Agent::OpenCode => {}
-    }
-}
 
-fn prune_empty(value: &Value) -> Value {
-    let mut cloned = value.clone();
-    if let Some(hooks) = cloned
-        .get_mut("hooks")
-        .and_then(|child| child.as_object_mut())
-    {
-        hooks.retain(|_, child| match child {
-            Value::Array(items) => !items.is_empty(),
-            _ => true,
+    fn validate(&self, root: &Value) -> Result<(), String> {
+        if self.agent == Agent::Cursor
+            && root
+                .get("version")
+                .is_some_and(|version| version.as_u64() != Some(1))
+        {
+            return Err("expected Cursor hooks version 1".into());
+        }
+        let Some(hooks) = root.get("hooks") else {
+            return Ok(());
+        };
+        if !hooks.is_object() {
+            return Err("expected a hooks object".into());
+        }
+        let Some(event) = hooks.get(self.event()) else {
+            return Ok(());
+        };
+        let entries = event
+            .as_array()
+            .ok_or_else(|| format!("expected hooks.{} to be an array", self.event()))?;
+        for entry in entries {
+            if !entry.is_object() {
+                return Err(format!("expected an object in hooks.{}", self.event()));
+            }
+            if self.agent != Agent::Cursor
+                && entry.get("hooks").is_some_and(|nested| {
+                    !nested
+                        .as_array()
+                        .is_some_and(|items| items.iter().all(Value::is_object))
+                })
+            {
+                return Err(format!(
+                    "expected a nested hook array in hooks.{}",
+                    self.event()
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn matches_command(&self, entry: &Value) -> bool {
+        entry
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|command| command == self.command || command == self.direct_command)
+    }
+
+    fn matches_nested(&self, entry: &Value) -> bool {
+        entry.get("type").and_then(Value::as_str) == Some("command") && self.matches_command(entry)
+    }
+
+    fn present(&self, root: &Value) -> bool {
+        let Some(events) = root["hooks"][self.event()].as_array() else {
+            return false;
+        };
+        events.iter().any(|entry| {
+            let matcher = entry.get("matcher").and_then(Value::as_str);
+            if self.agent == Agent::Cursor {
+                matcher == Some("Shell") && self.matches_command(entry)
+            } else {
+                matcher == Some("Bash")
+                    && entry["hooks"]
+                        .as_array()
+                        .is_some_and(|nested| nested.iter().any(|item| self.matches_nested(item)))
+            }
+        })
+    }
+
+    fn configured(&self, root: &Value) -> bool {
+        (self.agent != Agent::Cursor || root.get("version").is_some()) && self.present(root)
+    }
+
+    fn install(&self, root: &mut Value) {
+        let present = self.present(root);
+        let root = root.as_object_mut().expect("validated object");
+        let entry = if self.agent == Agent::Cursor {
+            root.entry("version").or_insert(serde_json::json!(1));
+            serde_json::json!({ "matcher": "Shell", "command": self.command })
+        } else {
+            serde_json::json!({
+                "matcher": "Bash",
+                "hooks": [{ "type": "command", "command": self.command }]
+            })
+        };
+        if present {
+            return;
+        }
+        let hooks = root
+            .entry("hooks")
+            .or_insert_with(json_object)
+            .as_object_mut()
+            .expect("validated hooks object");
+        hooks
+            .entry(self.event())
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+            .expect("validated event array")
+            .push(entry);
+    }
+
+    fn remove(&self, root: &mut Value) -> bool {
+        let Some(entries) = root
+            .get_mut("hooks")
+            .and_then(|hooks| hooks.get_mut(self.event()))
+            .and_then(Value::as_array_mut)
+        else {
+            return false;
+        };
+        let mut removed = false;
+        entries.retain_mut(|entry| {
+            let matcher = entry.get("matcher").and_then(Value::as_str);
+            if self.agent == Agent::Cursor {
+                let ours = matcher == Some("Shell") && self.matches_command(entry);
+                removed |= ours;
+                return !ours;
+            }
+            if matcher != Some("Bash") {
+                return true;
+            }
+            let Some(nested) = entry.get_mut("hooks").and_then(Value::as_array_mut) else {
+                return true;
+            };
+            let before = nested.len();
+            nested.retain(|item| !self.matches_nested(item));
+            let ours = before != nested.len();
+            let empty = nested.is_empty();
+            removed |= ours;
+            // Preserve a user-owned matcher with additional properties.
+            !ours || !empty || entry.as_object().is_some_and(|group| group.len() > 2)
         });
-        if hooks.is_empty() {
-            cloned.as_object_mut().expect("object").remove("hooks");
-        }
+        removed
     }
-    cloned
-}
 
-fn install_matcher(root: &mut Value, event: &str, command: &str) {
-    let hooks = object_mut(root).entry("hooks").or_insert_with(json_object);
-    if !hooks.is_object() {
-        *hooks = json_object();
+    fn disposable(&self, value: &Value) -> bool {
+        value
+            .as_object()
+            .expect("validated object")
+            .iter()
+            .all(|(key, child)| match key.as_str() {
+                "version" => self.agent == Agent::Cursor && child.as_u64() == Some(1),
+                "hooks" => child
+                    .as_object()
+                    .expect("validated hooks object")
+                    .iter()
+                    .all(|(event, entries)| {
+                        event == self.event() && entries.as_array().is_some_and(Vec::is_empty)
+                    }),
+                _ => false,
+            })
     }
-    let list = object_mut(hooks)
-        .entry(event)
-        .or_insert_with(|| Value::Array(Vec::new()));
-    if !list.is_array() {
-        *list = Value::Array(Vec::new());
-    }
-    if let Some(items) = list.as_array_mut() {
-        items.push(serde_json::json!({
-            "matcher": "Bash",
-            "hooks": [{ "type": "command", "command": command }]
-        }));
-    }
-}
-
-fn install_cursor(root: &mut Value, command: &str, file_existed: bool) {
-    let obj = object_mut(root);
-    if !file_existed && !obj.contains_key("version") {
-        obj.insert("version".to_string(), serde_json::json!(1));
-    }
-    let hooks = obj.entry("hooks").or_insert_with(json_object);
-    if !hooks.is_object() {
-        *hooks = json_object();
-    }
-    let list = object_mut(hooks)
-        .entry("preToolUse")
-        .or_insert_with(|| Value::Array(Vec::new()));
-    if !list.is_array() {
-        *list = Value::Array(Vec::new());
-    }
-    if let Some(items) = list.as_array_mut() {
-        items.push(serde_json::json!({
-            "command": command,
-            "matcher": "Shell"
-        }));
-    }
-}
-
-fn json_has_hook(value: &Value, agent: &str) -> bool {
-    let needle = format!("esuna hook {agent}");
-    walk_strings(value, &needle)
-}
-
-fn walk_strings(value: &Value, needle: &str) -> bool {
-    match value {
-        Value::String(text) => text.contains(needle),
-        Value::Array(items) => items.iter().any(|item| walk_strings(item, needle)),
-        Value::Object(map) => map.values().any(|item| walk_strings(item, needle)),
-        _ => false,
-    }
-}
-
-fn strip_tree(value: &mut Value) {
-    match value {
-        Value::Array(items) => {
-            items.retain(|item| !is_our_entry(item));
-            for item in items.iter_mut() {
-                if let Some(hooks) = item.get_mut("hooks").and_then(|child| child.as_array_mut()) {
-                    hooks.retain(|hook| !is_our_entry(hook));
-                }
-                strip_tree(item);
-            }
-        }
-        Value::Object(map) => {
-            for child in map.values_mut() {
-                strip_tree(child);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn is_our_entry(value: &Value) -> bool {
-    if let Some(command) = value.get("command").and_then(Value::as_str) {
-        if command.contains("esuna hook") {
-            return true;
-        }
-    }
-    if let Some(hooks) = value.get("hooks").and_then(Value::as_array) {
-        return !hooks.is_empty() && hooks.iter().all(is_our_entry);
-    }
-    false
 }
 
 fn parse_object(bytes: &[u8], display: &str) -> Result<Value, String> {
-    if bytes.is_empty() {
-        return Ok(json_object());
-    }
     let value: Value = serde_json::from_slice(bytes).map_err(|err| format!("{display}: {err}"))?;
     if !value.is_object() {
         return Err(format!("{display} is not a JSON object"));
@@ -470,35 +626,43 @@ fn json_object() -> Value {
     Value::Object(Map::new())
 }
 
-fn object_mut(value: &mut Value) -> &mut Map<String, Value> {
-    if !value.is_object() {
-        *value = json_object();
+fn read_optional(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match fs::metadata(path) {
+        Ok(meta) if !meta.is_file() => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "expected a regular file",
+        )),
+        Ok(_) => fs::read(path).map(Some),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            // A dangling link is an unreadable configuration, not an absent one.
+            match fs::symlink_metadata(path) {
+                Ok(_) => Err(err),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(err) => Err(err),
+            }
+        }
+        Err(err) => Err(err),
     }
-    value.as_object_mut().expect("object")
 }
 
-fn read_optional(path: &Path) -> Result<Vec<u8>, String> {
-    if path.is_file() {
-        fs::read(path).map_err(|err| err.to_string())
-    } else {
-        Ok(Vec::new())
+fn read_setup_target(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    if fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink()) {
+        return Err(format!("{} is a symbolic link", path.display()));
     }
+    read_optional(path).map_err(|err| format!("{}: {err}", path.display()))
 }
 
-fn backup_once(path: &Path) -> Result<(), String> {
-    if !path.is_file() {
-        return Ok(());
-    }
+fn backup_once(path: &Path, original: &[u8]) -> Result<(), String> {
     let bak = bak_path(path);
-    if bak.exists() {
-        return Ok(());
-    }
-    if let Some(parent) = bak.parent() {
-        fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-    }
-    fs::copy(path, bak)
-        .map(|_| ())
-        .map_err(|err| err.to_string())
+    let mut file = match open_protected(&bak) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
+        Err(err) => return Err(err.to_string()),
+    };
+    file.write_all(original).map_err(|err| {
+        let _ = fs::remove_file(bak);
+        err.to_string()
+    })
 }
 
 fn bak_path(path: &Path) -> PathBuf {
@@ -511,12 +675,50 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
             fs::create_dir_all(parent).map_err(|err| err.to_string())?;
         }
     }
-    let tmp = suffixed(path, ".esuna.tmp");
-    fs::write(&tmp, bytes).map_err(|err| err.to_string())?;
-    fs::rename(&tmp, path).map_err(|err| {
-        let _ = fs::remove_file(&tmp);
-        err.to_string()
-    })
+    let perms = match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Some(meta.permissions()),
+        Ok(_) => return Err(format!("{} is not a regular file", path.display())),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err.to_string()),
+    };
+    for attempt in 0..128 {
+        let tmp = suffixed(
+            path,
+            &format!(".esuna.tmp.{}.{attempt}", std::process::id()),
+        );
+        let mut file = match open_protected(&tmp) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err.to_string()),
+        };
+        let result = (|| {
+            file.write_all(bytes)?;
+            if let Some(perms) = perms {
+                file.set_permissions(perms)?;
+            }
+            drop(file);
+            fs::rename(&tmp, path)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        return result.map_err(|err| err.to_string());
+    }
+    Err(format!(
+        "could not create temporary file for {}",
+        path.display()
+    ))
+}
+
+fn open_protected(path: &Path) -> io::Result<fs::File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
 }
 
 fn suffixed(path: &Path, suffix: &str) -> PathBuf {

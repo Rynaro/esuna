@@ -3,6 +3,7 @@
 
 use crate::db;
 use crate::history::{self, BILL_NOTE};
+use crate::init::{self, Agent, HookState, HostStatus};
 use crate::recall::{self, RecallPolicy};
 use crate::trust;
 use rusqlite::Connection;
@@ -463,23 +464,56 @@ fn read_samples(conn: &Connection) -> Result<(Vec<Sample>, Vec<RecallSample>), S
     Ok((runs, recalls))
 }
 
-pub fn render_doctor() -> String {
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let home = std::env::var("HOME")
-        .ok()
+#[derive(Serialize)]
+pub(crate) struct DoctorReport {
+    schema: &'static str,
+    version: &'static str,
+    binary: String,
+    pub ready: bool,
+    hosts: Vec<HostStatus>,
+}
+
+pub(crate) fn doctor(cwd: &Path, agent: Option<Agent>) -> DoctorReport {
+    let home = std::env::var_os("HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
-    let binary = std::env::current_exe()
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|_| "unknown".to_string());
+    let hosts: Vec<_> = Agent::all()
+        .iter()
+        .copied()
+        .filter(|host| agent.map_or(true, |agent| agent == *host))
+        .map(|host| init::inspect_host(host, cwd, home.as_deref()))
+        .collect();
+    DoctorReport {
+        schema: "esuna.doctor.v1",
+        version: env!("CARGO_PKG_VERSION"),
+        binary: std::env::current_exe()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|_| "unknown".to_string()),
+        ready: hosts.iter().all(|host| host.status == HookState::Installed),
+        hosts,
+    }
+}
+
+pub(crate) fn render_doctor(report: &DoctorReport, cwd: &Path) -> String {
     let mut out = String::new();
-    out.push_str(&format!("esuna {}\n", env!("CARGO_PKG_VERSION")));
-    out.push_str(&format!("binary: {binary}\n"));
-    for (name, paths) in host_paths(&cwd, home.as_deref()) {
-        out.push_str(&host_line(name, &paths));
+    out.push_str(&format!("esuna {}\n", report.version));
+    out.push_str(&format!("binary: {}\n", report.binary));
+    for host in &report.hosts {
+        out.push_str(&format!("{}: {}", host.agent, host.status.label()));
+        let mut paths = [&host.project, &host.global]
+            .into_iter()
+            .filter(|entry| entry.status == host.status && entry.status != HookState::Missing)
+            .filter_map(|entry| entry.path.as_deref())
+            .collect::<Vec<_>>();
+        paths.sort_unstable();
+        paths.dedup();
+        if !paths.is_empty() {
+            out.push(' ');
+            out.push_str(&paths.join(", "));
+        }
         out.push('\n');
     }
-    out.push_str(&project_block(&cwd));
+    out.push_str(&project_block(cwd));
     out.push_str(&database_line());
     out.push('\n');
     out.push_str(&recall_line());
@@ -487,68 +521,6 @@ pub fn render_doctor() -> String {
     out.push_str(&calibration_block());
     out.push_str(&format!("note: {BILL_NOTE}\n"));
     out
-}
-
-fn host_paths(cwd: &Path, home: Option<&Path>) -> Vec<(&'static str, Vec<PathBuf>)> {
-    let mut claude = vec![cwd.join(".claude/settings.json")];
-    let mut cursor = vec![cwd.join(".cursor/hooks.json")];
-    let mut codex = vec![cwd.join(".codex/hooks.json")];
-    let mut opencode = vec![cwd.join(".opencode/plugins/esuna.ts")];
-    if let Some(home) = home {
-        claude.push(home.join(".claude/settings.json"));
-        cursor.push(home.join(".cursor/hooks.json"));
-        codex.push(home.join(".codex/hooks.json"));
-        opencode.push(home.join(".config/opencode/plugins/esuna.ts"));
-    }
-    if let Some(dir) = nonempty_env("CLAUDE_CONFIG_DIR") {
-        claude.push(dir.join("settings.json"));
-    }
-    if let Some(dir) = nonempty_env("CODEX_HOME") {
-        codex.push(dir.join("hooks.json"));
-    }
-    vec![
-        ("claude", claude),
-        ("cursor", cursor),
-        ("codex", codex),
-        ("opencode", opencode),
-    ]
-}
-
-fn nonempty_env(key: &str) -> Option<PathBuf> {
-    let value = std::env::var(key).ok()?;
-    if value.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(value))
-    }
-}
-
-fn host_line(name: &str, paths: &[PathBuf]) -> String {
-    let mut hits = Vec::new();
-    for path in paths {
-        if marks_hook(path) {
-            hits.push(path.display().to_string());
-        }
-    }
-    hits.sort();
-    hits.dedup();
-    if hits.is_empty() {
-        format!("{name}: not installed")
-    } else {
-        format!("{name}: installed {}", hits.join(", "))
-    }
-}
-
-fn marks_hook(path: &Path) -> bool {
-    let Ok(text) = fs::read_to_string(path) else {
-        return false;
-    };
-    if text.contains("esuna hook") {
-        return true;
-    }
-    path.file_name().is_some_and(|name| name == "esuna.ts")
-        && text.contains("esuna")
-        && text.contains("hook")
 }
 
 fn project_block(cwd: &Path) -> String {
