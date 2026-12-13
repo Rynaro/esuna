@@ -1,11 +1,12 @@
 use crate::collapse;
 use crate::filters::{load_filters, Filter};
 use crate::history::{self, RunRecord};
+use crate::live_cargo;
 use crate::pipe::parse_shaper;
 use crate::recall::archive_hash;
 use crate::recall_dir;
 use crate::strategies::{present, Ctx, Shown};
-use crate::tokens::estimate_tokens;
+use crate::tokens::{estimate_token_len, estimate_tokens};
 use std::io::{self, Write};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::Instant;
@@ -27,6 +28,9 @@ pub fn execute(argv: &[&str]) -> i32 {
     else {
         return passthrough(argv);
     };
+    if live_cargo::enabled(argv, filter) {
+        return execute_live_cargo(argv, &command, filter, started);
+    }
     let output = match capture(argv) {
         Ok(output) => output,
         Err(code) => return code,
@@ -52,6 +56,38 @@ pub fn execute(argv: &[&str]) -> i32 {
         let _ = io::stderr().write_all(&output.stderr);
     }
     remember(started, argv, &filter.id, code, &stats, stdout, &shown_out);
+    code
+}
+
+fn execute_live_cargo(argv: &[&str], command: &str, filter: &Filter, started: Instant) -> i32 {
+    let output = match live_cargo::capture(captured_command(argv)) {
+        Ok(output) => output,
+        Err(err) => {
+            eprintln!("[esuna: {err}]");
+            return 127;
+        }
+    };
+    let code = exit_code(output.status);
+    let Some(raw_stdout) = output.stdout else {
+        return code;
+    };
+    let (Some(stdout), Some(stderr_bytes)) = (safe_text(&raw_stdout), output.text_stderr_bytes)
+    else {
+        let _ = io::stdout().write_all(&raw_stdout);
+        return code;
+    };
+
+    let dir = recall_dir();
+    let ctx = Ctx::new(command, code);
+    let shown = present(filter, stdout, &ctx, Some(&dir));
+    let _ = io::stdout().write_all(shown.text.as_bytes());
+    let mut stats = stream_stats(stdout, &shown);
+    // Stderr is already visible and never participates in storage or collapse.
+    stats.raw_bytes += stderr_bytes;
+    stats.shown_bytes += stderr_bytes;
+    stats.est_raw += estimate_token_len(stderr_bytes);
+    stats.est_shown += estimate_token_len(stderr_bytes);
+    remember(started, argv, &filter.id, code, &stats, stdout, &shown);
     code
 }
 
@@ -133,9 +169,12 @@ pub fn execute_piped(shaper: &str, argv: &[&str]) -> i32 {
 }
 
 fn text_streams(output: &std::process::Output) -> Option<(&str, &str)> {
-    let stdout = std::str::from_utf8(&output.stdout).ok()?;
-    let stderr = std::str::from_utf8(&output.stderr).ok()?;
-    (!stdout.contains('\0') && !stderr.contains('\0')).then_some((stdout, stderr))
+    Some((safe_text(&output.stdout)?, safe_text(&output.stderr)?))
+}
+
+fn safe_text(bytes: &[u8]) -> Option<&str> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    (!text.contains('\0')).then_some(text)
 }
 
 fn pipe_stream(
@@ -212,18 +251,22 @@ fn remember(
 }
 
 fn capture(argv: &[&str]) -> Result<std::process::Output, i32> {
-    let mut cmd = Command::new(argv[0]);
-    cmd.args(&argv[1..])
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    match cmd.output() {
+    match captured_command(argv).output() {
         Ok(output) => Ok(output),
         Err(err) => {
             eprintln!("[esuna: {err}]");
             Err(127)
         }
     }
+}
+
+fn captured_command(argv: &[&str]) -> Command {
+    let mut cmd = Command::new(argv[0]);
+    cmd.args(&argv[1..])
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd
 }
 
 fn feed_stdin(mut stdin: impl Write, body: &[u8]) {

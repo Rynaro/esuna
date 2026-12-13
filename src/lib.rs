@@ -32,6 +32,7 @@ mod hostrules;
 mod init;
 mod jest_assertions;
 mod learn;
+mod live_cargo;
 mod overflow;
 mod pipe;
 mod recall;
@@ -483,6 +484,7 @@ esuna {version} — filter agent command output
   esuna doctor                   binary, hooks, trust, database, recall, calibration
 
 ESUNA_DISABLED=1 skips command wrapping and output filtering.
+ESUNA_CARGO_LIVE_STDERR=1 forwards stderr live for direct built-in cargo test runs.
 ESUNA_RECALL_DIR sets the archive directory.
 ESUNA_DATA_DIR sets the history directory. ESUNA_HISTORY=0 writes no database.
 ESUNA_PIPE_STATUS=shell keeps the shaper exit code. The default reports a non-zero tool status.
