@@ -81,7 +81,7 @@ Opt-in `--page` starts an ordered literal lookup that returns complete matching 
 
 ## Stage 12 — persistent page sessions
 
-Opt-in `--page-session` loads, validates, and searches one archive snapshot while a caller requests one bounded page at a time. Each newline on stdin advances one page, and the ordinary cursor remains available if the session ends early. On a 5.68 MB synthetic gzip log with 275 sparse matches and 13 pages, median local recovery time fell from 273 ms to 32 ms with history enabled. A single 131,072-byte response took 16 ms. The 18 KB control showed little session benefit. The comparison measured local archive recovery and excluded time between user requests. See [persistent page-session results](../evals/OUTCOMES.md#persistent-page-session) and [CLI reference](REFERENCE.md#persistent-page-session).
+Opt-in `--page-session` loads, validates, and searches one archive snapshot while a caller requests one bounded page at a time. Each newline on stdin advances one page, and the ordinary cursor remains available if the session ends early. On a 5.68 MB synthetic gzip log with 275 sparse matches and 13 pages, median local recovery time fell from 273 ms to 32 ms with history enabled. A single 131,072-byte response took 16 ms. The 18 KB control showed little session benefit. The script requested each next page immediately. See [persistent page-session results](../evals/OUTCOMES.md#persistent-page-session) and [CLI reference](REFERENCE.md#persistent-page-session).
 
 ## Next checks and rollback
 
