@@ -100,18 +100,30 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
 }
 
 fn cmd_focus(args: &[String]) -> Result<i32, String> {
-    let usage = "usage: esuna --focus LITERAL -- <rg|grep> -n [args...]";
-    let [literal, separator, tool, ..] = args else {
-        return Err(usage.into());
+    let usage = "usage: esuna --focus LITERAL [--focus LITERAL ...] -- <rg|grep> -n [args...]";
+    let mut rest = args;
+    let mut literals = Vec::new();
+    let child = loop {
+        let [literal, separator, remaining @ ..] = rest else {
+            return Err(usage.into());
+        };
+        if literal.is_empty() || literal.chars().any(char::is_control) {
+            return Err("--focus requires a nonempty literal without control characters".into());
+        }
+        literals.push(literal.as_str());
+        match separator.as_str() {
+            "--focus" => rest = remaining,
+            "--" => break remaining,
+            _ => return Err(usage.into()),
+        }
     };
-    if separator != "--" || !matches!(tool.as_str(), "rg" | "grep") {
+    if !matches!(child.first().map(String::as_str), Some("rg" | "grep")) {
         return Err(usage.into());
     }
-    if literal.is_empty() || literal.chars().any(char::is_control) {
-        return Err("--focus requires a nonempty literal without control characters".into());
-    }
-    let argv: Vec<&str> = args[2..].iter().map(String::as_str).collect();
-    Ok(exec::execute_with_focus(&argv, Some(literal)))
+    let matcher = search_runs::FocusMatcher::new(&literals)
+        .map_err(|_| "could not prepare --focus literals")?;
+    let argv: Vec<&str> = child.iter().map(String::as_str).collect();
+    Ok(exec::execute_with_focus(&argv, Some(&matcher)))
 }
 
 fn cmd_then(args: &[String]) -> i32 {
@@ -545,8 +557,8 @@ esuna {version} — filter agent command output
   esuna rewrite -- <command>     print a wrapped command, exit 3
                                  exit 1 when the command is left untouched
   esuna <tool> [args...]         run the tool and filter its output
-  esuna --focus LITERAL -- <rg|grep> -n [args...]
-                                 prioritize literal matches in large numbered results
+  esuna --focus LITERAL [--focus LITERAL ...] -- <rg|grep> -n [args...]
+                                 prioritize rows matching any literal in large numbered results
   esuna --then '<shaper>' [--] <tool> [args...]
                                  run the tool, then head, tail, or grep
   esuna recall <hash|prefix|path>

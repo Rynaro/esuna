@@ -50,8 +50,15 @@ impl SearchFixture {
     }
 
     fn focus(&self, literal: &str, args: &[&str]) -> Command {
+        self.focus_many(&[literal], args)
+    }
+
+    fn focus_many(&self, literals: &[&str], args: &[&str]) -> Command {
         let mut command = self.command();
-        command.args(["--focus", literal, "--"]).args(args);
+        for literal in literals {
+            command.args(["--focus", literal]);
+        }
+        command.arg("--").args(args);
         command
     }
 }
@@ -178,6 +185,106 @@ fn focus_is_literal_and_retains_every_hit_in_order() {
 }
 
 #[test]
+fn repeated_focus_keeps_exact_hits_once_and_runs_the_broad_child_once() {
+    let rows = |path, first, second| {
+        (1..=600).map(move |row| {
+            let payload = if row == first {
+                "task ref=é.[A]+ waiting"
+            } else if row == second {
+                "task token=-- and mode=--focus"
+            } else if row == 410 {
+                "error: task delayed"
+            } else {
+                "task pending"
+            };
+            format!("{path}:{row}:{payload}\r\n")
+        })
+    };
+    let raw: String = rows("east:west.log", 211, 0)
+        .chain(rows("relay.log", 305, 299))
+        .collect();
+    let fixture = SearchFixture::new(&raw, "printf '%s\\n' run \"$@\" >> invoked");
+    let args = ["rg", "-nH", "task", "east:west.log", "relay.log"];
+    let literals = ["ref=é.[A]+", "[A]+", "ref=é.[A]+", "missing", "--"];
+    let output = fixture.focus_many(&literals, &args).output().unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        fs::read_to_string(fixture.0.path().join("invoked")).unwrap(),
+        "run\n-nH\ntask\neast:west.log\nrelay.log\n"
+    );
+    assert!(output.stdout.len() <= 4096);
+    let shown = String::from_utf8(output.stdout.clone()).unwrap();
+    let hits: Vec<_> = shown
+        .lines()
+        .filter(|row| row.contains("[A]+") || row.contains("token=--"))
+        .collect();
+    assert_eq!(
+        hits,
+        [
+            "east:west.log:211:task ref=é.[A]+ waiting",
+            "relay.log:299:task token=-- and mode=--focus",
+            "relay.log:305:task ref=é.[A]+ waiting",
+        ]
+    );
+    assert!(shown.contains("east:west.log:410:error: task delayed\r\n"));
+    assert!(shown.contains("relay.log:410:error: task delayed\r\n"));
+    assert!(shown.contains("lines omitted from focused preview"));
+    let (_, receipt) = shown.split_once("\r\nraw: ").unwrap();
+    let (archive, _) = receipt.split_once(" bytes=").unwrap();
+    let recalled = fixture
+        .command()
+        .args(["recall", archive])
+        .output()
+        .unwrap();
+    assert!(recalled.status.success());
+    assert_eq!(recalled.stdout, raw.as_bytes());
+
+    let reordered = fixture
+        .focus_many(&["--focus", "--", "missing", "[A]+", "ref=é.[A]+"], &args)
+        .output()
+        .unwrap();
+    assert!(reordered.status.success());
+    assert_eq!(reordered.stdout, output.stdout);
+
+    let absent: Vec<_> = (0..512).map(|index| format!("absent-{index:04}")).collect();
+    let large_batch: Vec<_> = absent.iter().map(String::as_str).chain(literals).collect();
+    let many = fixture.focus_many(&large_batch, &args).output().unwrap();
+    assert!(many.status.success());
+    assert_eq!(many.stdout, output.stdout);
+}
+
+#[test]
+fn repeated_focus_falls_back_when_the_match_union_cannot_fit() {
+    let raw: String = (1..=800)
+        .map(|row| {
+            let key = match row {
+                251..=265 => "id=batch-east",
+                511..=525 => "id=batch-west",
+                _ => "id=ordinary",
+            };
+            format!("queue.log:{row}:task {key} {}\n", "ready ".repeat(19))
+        })
+        .collect();
+    let fixture = SearchFixture::new(&raw, "");
+    let args = ["rg", "-nH", "task", "queue.log"];
+    for key in ["id=batch-east", "id=batch-west"] {
+        let output = fixture.focus(key, &args).output().unwrap();
+        assert!(output.status.success());
+        let shown = String::from_utf8(output.stdout).unwrap();
+        assert!(shown.contains("lines omitted from focused preview"));
+        assert_eq!(shown.lines().filter(|row| row.contains(key)).count(), 15);
+    }
+    let ordinary = fixture.run(false, &args);
+    for keys in [["id=batch-east", "id=batch-west"], ["queue.log", "501:"]] {
+        let output = fixture.focus_many(&keys, &args).output().unwrap();
+        assert_eq!(output.status.code(), ordinary.status.code());
+        assert_eq!(output.stdout, ordinary.stdout);
+        assert_eq!(output.stderr, ordinary.stderr);
+    }
+}
+
+#[test]
 fn malformed_focus_does_not_start_the_child() {
     let fixture = SearchFixture::new("1:match\n", "touch invoked");
     for args in [
@@ -188,6 +295,12 @@ fn malformed_focus_does_not_start_the_child() {
         vec!["--focus", "match", "rg", "-n", "match"],
         vec!["--focus", "match", "--"],
         vec!["--focus", "match", "--", "cat", "matches"],
+        vec!["--focus", "match", "--focus"],
+        vec!["--focus", "match", "--focus", "", "--", "rg", "-n", "match"],
+        vec![
+            "--focus", "match", "--focus", "bad\tkey", "--", "rg", "-n", "match",
+        ],
+        vec!["--focus", "match", "--focus", "key", "rg", "-n", "match"],
     ] {
         let output = fixture.command().args(args).output().unwrap();
         assert!(!output.status.success());

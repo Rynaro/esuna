@@ -1,4 +1,6 @@
-use super::{line_number, Filename, Row, BODY_BYTES, DISPLAY_BYTES, MAX_FIELDS, MIN_RUN};
+use super::{
+    line_number, Filename, FocusMatcher, Row, BODY_BYTES, DISPLAY_BYTES, MAX_FIELDS, MIN_RUN,
+};
 use crate::budget::{self, Budget};
 use std::collections::HashSet;
 
@@ -7,7 +9,7 @@ pub(super) fn render(
     limits: &Budget,
     filename: Filename,
     preview_limit: usize,
-    focus: Option<&str>,
+    focus: Option<&FocusMatcher<'_>>,
 ) -> Option<String> {
     let max_lines = limits.max_lines.filter(|cap| *cap != 0)? as usize;
     let parts = budget::split(text);
@@ -52,10 +54,10 @@ pub(super) fn render(
                 .iter()
                 .map(|line| SampleRow::parse(line, show_filename, max_line_bytes))
         };
-        if let Some(literal) = focus {
+        if let Some(matcher) = focus {
             for (offset, row) in rows().enumerate() {
                 let row = row?;
-                let matched = row.payload.contains(literal);
+                let matched = matcher.matches(row.payload);
                 evidence |= matched;
                 if matched
                     || offset == 0

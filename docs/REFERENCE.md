@@ -7,7 +7,7 @@ This page covers details for people configuring Esuna, reviewing its data handli
 | Command | Use |
 |---|---|
 | `esuna <tool> [args...]` | Run the real tool and present filtered stdout. If either captured stream contains invalid UTF-8 or NUL, both streams pass through unchanged and are not stored |
-| `esuna --focus LITERAL -- rg -n [args...]` | Prioritize numbered payload rows containing a known literal while preserving the original search. Also supports `grep` |
+| `esuna --focus LITERAL [--focus LITERAL ...] -- rg -n [args...]` | Prioritize numbered payload rows containing any known literal while preserving the original search. Also supports `grep` |
 | `esuna rewrite -- <command>` | Print a rewritten command for a host to execute |
 | `esuna --then '<shaper>' [--] <tool> [args...]` | Run a tool, then apply `head`, `tail`, or `grep` to stdout. The shaper still runs when output filtering is disabled or unsafe |
 | `esuna recall <hash\|prefix\|path>` | Read archived output. Supports `--list [--json]`, `--prune`, `--lines A:B`, `--head N`, `--tail N`, `--grep RE`, and bounded `--fixed-strings LITERAL` |
@@ -113,9 +113,11 @@ Set `ESUNA_SEARCH_RUNS=1` for the predictable-run preview or `ESUNA_SEARCH_RUNS=
 
 Mode `sample` first tries mode `1`. Its fallback profiles each contiguous named file group separately. At least 90% of rows within a profiled group must share a shape before stable fields can be compared. It keeps each file’s first and last rows, complete groups shorter than 12 rows, diagnostics, and detected exceptions. A heterogeneous group stays complete when it fits the shared budget. Sampling needs a short group among larger results or a detected exception. It rejects ambiguous layouts, a repeated file group, repeated or decreasing line numbers within a file, and required rows that exceed the budget. Omitted ranges are marked explicitly. Fields that vary across most rows can still be missed. The body is capped at 3 KiB and the complete preview with recall pointer at 4 KiB. All omitted lines remain in one raw archive. If the format is unsupported, archive storage fails, or the preview does not fit, Esuna uses the existing output path.
 
-`--focus LITERAL` prioritizes a known case-sensitive substring without changing the search sent to `rg` or `grep`. It searches numbered result payloads and keeps every matching row, file endpoints, and protected diagnostics in the original order. All required rows must fit together. Otherwise, Esuna uses its established preview without a focused marker. A successful focused preview uses `… [N lines omitted from focused preview]` markers and archives the full broad result. Focused commands record run statistics but skip repeat summaries.
+Repeat `--focus LITERAL` to prioritize several known case-sensitive substrings in one search. Esuna runs the original `rg` or `grep` command once and matches each numbered row's payload, excluding the filename and line number. Any supplied literal can select a row. Overlapping or repeated literals display a row once, while distinct rows retain the child output order. Missing literals do not block other matches.
 
-Focus applies to supported direct numbered searches when the output exceeds the active line budget or 4,096 bytes. Its body is capped at 3 KiB, and the archive pointer fits within 4 KiB total. It requires an unambiguous numbered format and rows within the active line-length limit. Empty or control-character literals are rejected. The feature keeps the child command and exit status. Without a payload hit, or when parsing, archive storage, savings, or the combined preview budget prevents all required rows from fitting, Esuna uses its established output path. It does not guarantee a match for unsupported or overlong rows.
+The focused preview keeps every matching row, file endpoints, and protected diagnostics in the original order. A successful focused preview uses `… [N lines omitted from focused preview]` markers and archives the full broad result. Focused commands record run statistics but skip repeat summaries.
+
+Focus applies to supported direct numbered searches when the output exceeds the active line budget or 4,096 bytes. Its body is capped at 3 KiB, and the archive pointer fits within 4 KiB total. It requires an unambiguous numbered format and rows within the active line-length limit. Empty or control-character literals are rejected. The feature keeps the child command and exit status. Without a payload hit, or when parsing, archive storage, savings, or the combined preview budget prevents all required rows from fitting, Esuna uses its established preview without a focused marker. It does not guarantee a match for unsupported or overlong rows.
 
 Use a scoped search when only a known key is needed. Focus preserves the evidence from the broader search and the full result in its archive.
 
@@ -125,7 +127,7 @@ Try the modes on repetitive and irregular listings.
 ESUNA_SEARCH_RUNS=1 esuna rg -n pattern src
 ESUNA_SEARCH_RUNS=sample esuna rg -n pattern build.log
 ESUNA_SEARCH_RUNS=sample esuna rg -n pattern logs/*.log
-esuna --focus 'id=12345' -- rg -n session logs/
+esuna --focus 'id=12345' --focus 'id=67890' -- rg -n session logs/
 ```
 
 Both modes skip pipelines, custom filters, failed commands, stderr-producing commands, and unnumbered output. Esuna skips them when nonempty `RIPGREP_CONFIG_PATH` or `GREP_OPTIONS` could change output. Filename-hidden results are supported only when the command searches one explicit file or standard input. Omitted rows remain available in the raw archive. Use `esuna recall <path> --grep 'regular-expression'` for a regex or `esuna recall <path> --fixed-strings 'literal key'` for a known literal. A scoped native search such as `rg -n -F 'literal key' file` may return the exact record more directly.

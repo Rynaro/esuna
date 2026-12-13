@@ -20,7 +20,7 @@ The initial research found two Stage 1 defects. Wrapped `cat` could change unsaf
 | 6. Irregular listings and literal recovery | Local screening complete, opt-in | Sampling surfaced rare changes in irregular numbered listings. A bounded literal archive lookup recovers known keys that cannot be identified from the first listing. See the [search comparison](../evals/OUTCOMES.md#irregular-search-and-literal-recovery). |
 | 7. Multi-file search sampling | Local screening complete, opt-in | Per-file sampling raised exact answers from 20/70 to 55/70 across the independent multi-file probe. See the [multi-file comparison](../evals/OUTCOMES.md#multi-file-search). |
 | 8. Focused literal search | Local screening complete, opt-in | A caller-supplied literal can surface opaque identifiers while preserving broad search context and archive recovery. See the [focused search comparison](../evals/OUTCOMES.md#focused-literal-search). |
-| 7. Multi-file search sampling | Local screening complete, opt-in | Per-file sampling raised exact answers from 20/70 to 55/70 across the independent multi-file probe. See the [multi-file comparison](../evals/OUTCOMES.md#multi-file-search). |
+| 9. Multi-target search | Local screening complete, opt-in | Repeated `--focus` flags retrieve several caller-supplied literals in one broad search. See the [multi-target comparison](../evals/OUTCOMES.md#multi-target-search). |
 
 ## Stage 1 — byte fidelity and recovery
 
@@ -66,6 +66,10 @@ The `sample` fallback preserves evidence from supported numbered listings across
 
 `esuna --focus <literal> -- rg -n ...` prioritizes every matching numbered payload row while keeping the original search scope. The same option supports `grep`. File endpoints and protected diagnostics remain visible within the shared preview budget. A broad archive pointer preserves the full result. Use `rg -F` or `--then 'grep -F ...'` when only the keyed rows are needed. Unsupported or ambiguous output falls back to the established preview. See [focused search results](../evals/OUTCOMES.md#focused-literal-search).
 
+## Stage 9 — multi-target search
+
+Repeated `--focus` flags let callers supply several known literals while Esuna runs one original numbered search. A row is selected when its payload contains any literal. Overlapping matches display once, and the archive retains the original broad result. In four synthetic tasks at both display limits, the batched and repeated single-literal variants each returned the exact rows in 20/20 attempts. Batching used 20 commands per limit, while repeated single-literal calls used 50. The independent three-literal probe also cut searches from 60 to 20 across 20 cases. These scripted checks do not measure model outcomes or provider cost. See [multi-target results](../evals/OUTCOMES.md#multi-target-search).
+
 ## Next checks and rollback
 
 - Measure supported hosts’ actual visible output and concurrent draining of stdout and stderr.
@@ -100,4 +104,4 @@ Roll back a filter or integration for a command family if it loses required evid
 
 ## Provenance
 
-This roadmap summarizes the source research, commits 6cb5c4f, 04b587f, and 087e74c, the five-block local task screen, and warm local Cargo tests. See the [benchmark report](../evals/LOCAL_BENCHMARK.md) for pinned measurements and reproduction steps. The reported pilots ran on the listed commits; the Jest regressions found during review were fixed and rechecked on real output. No provider usage was collected.
+This roadmap summarizes the source research, commits 6cb5c4f, 04b587f, 087e74c, and 74ac226, the local task screens, and warm local Cargo tests. See the [benchmark report](../evals/LOCAL_BENCHMARK.md) and [outcome evaluations](../evals/OUTCOMES.md) for pinned measurements and reproduction steps. The reported pilots ran on the listed commits. The Jest regressions found during review were fixed and rechecked on real output. No provider usage was collected.

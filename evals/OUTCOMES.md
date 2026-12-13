@@ -127,6 +127,38 @@ python3 -B evals/outcome_eval.py \
 
 Repeat with `--host-bytes 131072` and a new output directory. The task fixtures are synthetic. No model calls or provider usage were recorded.
 
+## Multi-target search
+
+`--search-batch BASELINE_ESUNA` compares the new repeated `--focus` option with one `--focus` call per distinct literal, the existing `--then` grep shaper, native search, RTK 1.3.0, tokf 0.2.55, the same candidate using the sample preview, and scoped native search. Each limit uses four synthetic tasks and five randomized blocks across eight arms. Runtime commit `74ac226` was compared with the merged PR #11 baseline `711b1d8`. The batched, repeated-focus, newline-pattern grep, and key-only `rg` arms receive the known keys. Other arms receive the same original broad command and paths without those keys. A correct answer contains all and only the rows containing both `handoff` and at least one supplied literal, with the exact path, line number, and text.
+
+| Display limit | Batched focus | Repeated single-literal focus | `--then` grep | Candidate sample | Key-only `rg` | RTK | Broad native `rg`, tokf |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 KiB | 20/20 | 20/20 | 20/20 | 5/20 | 15/20 | 0/20 | 0/20 each |
+| 128 KiB | 20/20 | 20/20 | 20/20 | 5/20 | 15/20 | 0/20 | 20/20 each |
+
+Each limit contained 160 planned attempts and 190 shell commands, all with expected status. The 20/20 repeated-focus result is the union after one search per distinct literal, with the display cap applying separately to each command. The four tasks had 3, 2, 3, and 2 distinct literals. Repeated single-key focus across five blocks took 50 commands. Batched focus and `--then` grep used 20 commands. At 4 KiB, combined displayed bytes for batched focus were 64,393 versus 164,892 across repeated displays. Batched previews retained 44–46 additional broad-search rows and an archive receipt in every attempt. The `--then` control used one quoted newline-separated `-e` pattern list and showed only target rows in 101–183 bytes per task, with no broad context or archive receipt. Key-only `rg` returned an out-of-scope row in five attempts. RTK, broad native `rg`, and tokf missed the targets at 4 KiB. The broad native and tokf arms each found all targets at 128 KiB.
+
+A separately frozen probe covered four other cases with five seeded file orders at 4 KiB, each with three distinct literals. Batching returned all 50 target rows in 20/20 attempts, compared with 60 searches for repeated single-literal focus. Combined projected bytes fell from 199,062 to 64,652, a 67.5% reduction. Each archive matched the broad child output byte for byte with redaction disabled. A native `rg | grep` pipeline also returned the exact rows in 20 searches with smaller output, but it did not retain broad context or an archive receipt. These local scripted comparisons do not measure agent outcomes, provider cost, or general superiority.
+
+Reproduce the matched screen from the repository root with `rg` and `grep` installed. Build the merged PR #11 binary as the baseline. RTK and tokf are optional. Run the command again with `--host-bytes 131072` and another output directory.
+
+```sh
+cargo build --release --locked
+python3 -B evals/outcome_local.py \
+  --esuna target/release/esuna \
+  --search-batch /path/to/esuna-pr-11 \
+  --rtk "$(command -v rtk)" --tokf "$(command -v tokf)" \
+  --blocks 5 --seed 20261212 --host-bytes 4096 \
+  --out /tmp/esuna-batch-4096
+python3 -B evals/outcome_eval.py \
+  /tmp/esuna-batch-4096/plan.json \
+  /tmp/esuna-batch-4096/oracle.json \
+  /tmp/esuna-batch-4096/records.json \
+  --output /tmp/esuna-batch-4096/report.json
+```
+
+The local screen used no model calls or provider usage.
+
 ## Importing a real host run
 
 The scorer consumes `plan.json`, `oracle.json`, and `records.json`. The synthetic `dataset(evidence="host")` in `test_outcome_eval.py` demonstrates the schema but is not host evidence. A real plan uses `schema`, `evidence: "host"`, `candidate`, `seed`, `arms`, `runtime` (`host`, `model`, `effort`, `display_limit`), `caches`, `blocks`, `max_retries`, and `tasks`. Each task has `id`, `workflow`, `kind`, and compared `arms`, plus a distinct `fixture_sha256`. `confirmatory` pins `min_tasks`, `min_blocks`, `oracle_sha256`, and `spend_cap_usd_micros`. The minimum design uses 20 distinct tasks and five blocks, but meeting those counts alone does not guarantee a pass. Keep workflows and cache strata separate. The oracle's `answers` maps task IDs to exact answer keys. Jest keys contain `suite`, `test`, `expected`, `received`, and `location`. Search keys contain `path`, `line`, and `text`.
