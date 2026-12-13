@@ -32,7 +32,7 @@ This page covers details for people configuring Esuna, reviewing its data handli
 
 For full filter commands and schema, see [filters](FILTERS.md#esuna-filters) and [schema 2](FILTERS.md#schema-2). OpenCode can also pass an explicit command as `esuna hook opencode -- rg pattern src`.
 
-`records` and `diagnostics` are explicit Esuna commands. Older pre-1.0 binaries treated an unrecognized first word as a tool command, so upgrade before using these names in scripts. Their schemas, limits, and exit status are described in the [v1 compatibility guide](COMPATIBILITY.md).
+`records` and `diagnostics` are explicit Esuna commands. Binaries older than 0.15.0 treated an unrecognized first word as a tool command, so upgrade before using these names in scripts. Their schemas, limits, and exit status are described in the [0.15 guide](COMPATIBILITY.md).
 
 ### Rewrite previews and shell expressions
 
@@ -68,7 +68,7 @@ This prints `env FOO=1 esuna cargo test`.
 | **Tool status** | Successful execute or passthrough returns the child tool's exit status |
 | **128 + signal** | Unix signal exit |
 
-`records` and `diagnostics` use **0** for a complete response, **3** for a valid page with more rows, and **1** for invalid input or command errors. Exit 3 may produce no stdout when even the response envelope does not fit. `doctor --check` exits **1** if any selected host is unready. One matching configuration scope is enough unless either scope is invalid or unreadable. These statuses describe Esuna's parser or configuration check, not the producer tool. Preserve and check producer status independently. See [v1 compatibility](COMPATIBILITY.md#stable-exit-behavior).
+`records` and `diagnostics` use **0** for a complete response, **3** for a valid page with more rows, and **1** for invalid input or command errors. Exit 3 may produce no stdout when even the response envelope does not fit. `doctor --check` exits **1** if any selected host is unready. One matching configuration scope is enough unless either scope is invalid or unreadable. These statuses describe Esuna's parser or configuration check, not the producer tool. Preserve and check producer status independently. See [compatibility](COMPATIBILITY.md#stable-exit-behavior).
 
 `eval` suite regressions exit 2 when `--fail-on-regression` is used. A missing command exits 2, while a child spawn failure exits 127. `trust` without `--yes` also exits 1 when run without a terminal. `trust --status` exits 1 when a project filter is untrusted.
 

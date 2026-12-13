@@ -1,12 +1,12 @@
-# Esuna v1.0.0 compatibility guide
+# Esuna 0.15.0
 
-This guide describes the v1 CLI and package contract. The repository is preparing a v1.0.0 candidate. No release tag or published package exists yet. Esuna remains unpublished to crates.io.
+This guide describes the 0.15.0 CLI. The JSON schema identifiers below describe payload formats independently of the Esuna package version. No 0.15.0 release tag or package has been published yet. Esuna remains unpublished to crates.io.
 
 ## Explicit commands
 
-Use `esuna records` and `esuna diagnostics` as standalone commands. They read stdin by default and accept a file path or `--archive REF`. Both names previously fell through to generic tool wrapping in pre-1.0 builds. Scripts should upgrade the Esuna binary before relying on either explicit command name.
+Use `esuna records` and `esuna diagnostics` as standalone commands. They read stdin by default and accept a file path or `--archive REF`. Both names previously fell through to generic tool wrapping before 0.15.0. Upgrade Esuna before relying on either explicit command name in scripts.
 
-Both commands emit versioned JSON envelopes. The schema identifiers are `esuna.records.v1` and `esuna.diagnostics.v1`. A v1 envelope keeps its field meanings and types through compatible v1 releases. A breaking envelope change requires a new schema identifier. These commands read the supplied data and do not execute the producer or write history.
+Both commands emit JSON envelopes identified as `esuna.records.v1` and `esuna.diagnostics.v1`. These identifiers version the response formats independently of the Esuna package version. Consumers should tolerate additive fields and reject unknown schema identifiers. The commands read the supplied data and do not execute the producer or write history.
 
 ## Structured records
 
@@ -66,7 +66,7 @@ To roll back after setup, run `esuna init --agent NAME --uninstall` and inspect 
 
 ## Upgrade and rollback
 
-The v1 command additions do not migrate the archive or SQLite schema. Existing filters, hooks, archives, and database files remain in their existing locations. Back up local configuration before upgrading if you depend on hand-edited host hooks.
+The 0.15.0 command additions do not migrate the archive or SQLite schema. Existing filters, hooks, archives, and database files remain in their existing locations. Back up local configuration before upgrading if you depend on hand-edited host hooks.
 
 To upgrade, install the candidate binary, verify its version, review `esuna doctor --json`, then preview any hook changes with `esuna init --dry-run`. Apply only the host setup you use. To roll back, reinstall the prior binary and use `init --uninstall` only if you want to remove Esuna's current hook entry. The binary rollback does not reverse edits already made to host configuration. Restore a reviewed backup when necessary.
 
@@ -81,11 +81,11 @@ cargo install --locked --path .
 esuna --version
 ```
 
-The release workflow builds and tests packages for Linux x86_64 and aarch64, and macOS x86_64 and aarch64. Expected assets use names such as `esuna-v1.0.0-aarch64-apple-darwin.tar.gz` with a sibling `.sha256` checksum file. Verify an asset before extracting it.
+The release workflow builds and tests packages for Linux x86_64 and aarch64, and macOS x86_64 and aarch64. Expected assets use names such as `esuna-v0.15.0-aarch64-apple-darwin.tar.gz` with a sibling `.sha256` checksum file. Verify an asset before extracting it.
 
 ```sh
-shasum -a 256 -c esuna-v1.0.0-aarch64-apple-darwin.tar.gz.sha256
-tar -tzf esuna-v1.0.0-aarch64-apple-darwin.tar.gz
+shasum -a 256 -c esuna-v0.15.0-aarch64-apple-darwin.tar.gz.sha256
+tar -tzf esuna-v0.15.0-aarch64-apple-darwin.tar.gz
 ```
 
 The release workflow uploads artifacts only after each extracted binary passes package verification. The tag publisher waits for all four package jobs, checks the tag against the crate version, creates a draft, then publishes it automatically. A matching tag push can publish a release when the workflow succeeds. If an upload or publisher step fails, inspect the workflow run and GitHub draft assets first. Re-run the failed workflow only after confirming which assets exist. Do not overwrite assets manually. Compare the checksum and inspect each archive before replacing a draft asset.

@@ -24,7 +24,7 @@ The initial research found two Stage 1 defects. Wrapped `cat` could change unsaf
 | 10. Multi-target archive lookup | Local screening complete | Repeated `recall --fixed-strings` flags recover several known literals from one stored archive. See the [archive lookup comparison](../evals/OUTCOMES.md#multi-target-archive-lookup). |
 | 11. Paginated archive recovery | Complete | Ordered, bounded literal pages recover complete matching rows with stale-cursor checks. |
 | 12. Persistent page sessions | Complete | One validated archive snapshot serves a sequence of bounded recovery pages. |
-| 13. v1.0.0 expansion | Candidate complete, release pending | Structured records, normalized diagnostics, configuration-only doctor readiness, safer hook preflight, and four verified package targets. Local evidence and contract boundaries are in the [v1 guide](COMPATIBILITY.md) and [evaluation guide](../evals/README.md#v1-structured-output-screen). No tag or release exists. |
+| 13. 0.15.0 expansion | Candidate complete, release pending | Structured records, normalized diagnostics, configuration-only doctor readiness, safer hook preflight, and four verified package targets. Local evidence and contract boundaries are in the [compatibility guide](COMPATIBILITY.md) and [evaluation guide](../evals/README.md#structured-output-comparisons). No tag or release exists. |
 
 ## Stage 1 — byte fidelity and recovery
 
@@ -86,11 +86,28 @@ Opt-in `--page` starts an ordered literal lookup that returns complete matching 
 
 Opt-in `--page-session` loads, validates, and searches one archive snapshot while a caller requests one bounded page at a time. Each newline on stdin advances one page, and the ordinary cursor remains available if the session ends early. On a 5.68 MB synthetic gzip log with 275 sparse matches and 13 pages, median local recovery time fell from 273 ms to 32 ms with history enabled. A single 131,072-byte response took 16 ms. The 18 KB control showed little session benefit. The script requested each next page immediately. See [persistent page-session results](../evals/OUTCOMES.md#persistent-page-session) and [CLI reference](REFERENCE.md#persistent-page-session).
 
-## Stage 13 — v1.0.0 expansion
+## Stage 13 — 0.15.0 expansion
 
-The candidate adds explicit `records` and `diagnostics` commands with versioned JSON responses, bounded whole-row pagination, and archive input. `doctor --json --check` reports host configuration readiness without launching a host. `init` plans and validates selected targets before per-file writes, refuses symlink targets, and protects custom OpenCode plugins. The package workflow checks extracted binaries for Linux x86_64 and aarch64 and macOS x86_64 and aarch64.
+Esuna 0.15.0 adds explicit `records` and `diagnostics` commands with versioned JSON responses, bounded whole-row pagination, and archive input. `doctor --json --check` reports host configuration readiness without launching a host. `init` plans and validates selected targets before per-file writes, refuses symlink targets, and protects custom OpenCode plugins. The package workflow checks extracted binaries for Linux x86_64 and aarch64 and macOS x86_64 and aarch64.
 
-Local checks compared 25 synthetic recovery cases and four real reports from Cargo, Ruff, and ESLint. These are format and fixture screens. They do not measure agent success, provider usage, cost, or broad competitor performance. At a 256-byte cap, scoped Python search performed better than Esuna, so these results do not support a universal preference. Details and reproduction are in the [v1 structured-output screen](../evals/README.md#v1-structured-output-screen).
+Local checks compared 25 synthetic recovery cases and four real reports from Cargo, Ruff, and ESLint. These are format and fixture screens. They do not measure agent success, provider usage, cost, or broad competitor performance. At a 256-byte cap, scoped Python search performed better than Esuna, so these results do not support a universal preference. Details and reproduction are in the [structured output comparison](../evals/README.md#structured-output-comparisons).
+
+### Hardening roadmap
+
+The [0.15 to 1.0 readiness tracker](https://github.com/Rynaro/esuna/issues/17) organizes the reproduced hardening work. Each issue defines EARS acceptance criteria with stable IDs and a verification method.
+
+| Priority | Issue | Focus |
+|---|---|---|
+| P0 | [#18](https://github.com/Rynaro/esuna/issues/18) | Preserve early output and termination in rewritten pipelines |
+| P0 | [#19](https://github.com/Rynaro/esuna/issues/19) | Preserve unrelated settings during hook setup and removal |
+| P1 | [#20](https://github.com/Rynaro/esuna/issues/20) | Read every gzip member through all recall modes |
+| P1 | [#21](https://github.com/Rynaro/esuna/issues/21) | Reject duplicate decoded JSON keys consistently |
+| P1 | [#22](https://github.com/Rynaro/esuna/issues/22) | Detect disabled Claude hooks in doctor |
+| P1 | [#23](https://github.com/Rynaro/esuna/issues/23) | Compare automatic rewriting with native shell behavior |
+| P2 | [#24](https://github.com/Rynaro/esuna/issues/24) | Measure memory and latency on large and long streams |
+| P2 | [#25](https://github.com/Rynaro/esuna/issues/25) | Broaden compatibility and peer comparisons |
+
+Start #18 and #19 in parallel. Develop the #23 fixtures with #18, then use both for #24. Include #20 and #21 in the #25 compatibility runs. Keep the release assessment on hold until P0 and P1 acceptance evidence is complete. No paid model trials are required.
 
 ## Next checks and rollback
 

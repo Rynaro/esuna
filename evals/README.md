@@ -45,9 +45,9 @@ Each required line must be present in order within the named test block, with it
 
 See [local comparison results](LOCAL_BENCHMARK.md) for pinned versions and reproduction commands.
 
-## v1 structured-output screen
+## Structured output comparisons
 
-The v1 local screen compares complete first-view recovery against raw full-file recall with simulated head/tail display, a scoped Python search control, and Esuna. Reproduce the synthetic comparison with the older baseline from PR #15 and the current candidate using these arguments.
+The 0.15 local screen compares complete first-view recovery against raw full-file recall with simulated head/tail display, a scoped Python search control, and Esuna. Reproduce the synthetic comparison with the older baseline from PR #15 and the 0.15.0 candidate using these arguments.
 
 ```sh
 python3 -B evals/v1_bench.py \

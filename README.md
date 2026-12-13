@@ -10,14 +10,14 @@ Put `esuna` before a command you already use.
 esuna cargo test
 ```
 
-Esuna keeps failures visible, trims repetitive output, and preserves exit status. The v1.0.0 candidate also turns JSON into bounded records and diagnostics.
+Esuna keeps failures visible, trims repetitive output, and preserves exit status. The 0.15.0 release adds bounded records and diagnostics for JSON.
 
 ```sh
 printf '%s\n' '{"results":[{"id":17,"status":"failed"}]}' |
   esuna records --at /results --where /status '"failed"' --select /id --select /status
 ```
 
-See the [v1 compatibility guide](docs/COMPATIBILITY.md) for schemas, limits, upgrades, and install verification.
+See the [compatibility guide](docs/COMPATIBILITY.md) for schemas, limits, upgrades, and install verification.
 
 | Measure | Before | With Esuna | Scope |
 |---|---:|---:|---|
@@ -29,11 +29,11 @@ The median byte reduction was 41.9%. Large inputs skew the total. The `ceil(byte
 
 Esuna works from the shell and supports Claude Code, Codex, Cursor, and OpenCode. Host readiness checks inspect local configuration without starting a host.
 
-<p align="center"><a href="#quick-start">Quick start</a> · <a href="#agent-setup">Agent setup</a> · <a href="docs/COMPATIBILITY.md">v1 guide</a> · <a href="docs/REFERENCE.md">Reference</a> · <a href="evals/README.md">Evaluations</a> · <a href="docs/ROADMAP.md">Roadmap</a></p>
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#agent-setup">Agent setup</a> · <a href="docs/COMPATIBILITY.md">Compatibility</a> · <a href="docs/REFERENCE.md">Reference</a> · <a href="evals/README.md">Evaluations</a> · <a href="docs/ROADMAP.md">Roadmap</a></p>
 
 ## Quick start
 
-Install from source with Git and Rust 1.80 or newer, or use a verified platform package when one is published. See the [v1 guide](docs/COMPATIBILITY.md#install-and-verify-packages).
+Install 0.15.0 from source with Git and Rust 1.80 or newer, or use a verified platform package when one is published. See the [compatibility guide](docs/COMPATIBILITY.md#install-and-verify-packages).
 
 ```sh
 git clone https://github.com/Rynaro/esuna.git
