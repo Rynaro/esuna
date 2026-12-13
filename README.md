@@ -22,7 +22,7 @@ Output tokens are estimated with `ceil(bytes / 4)`. This is not a provider bill.
 
 Esuna works from the shell and supports Claude Code, Codex, Cursor, and OpenCode.
 
-<p align="center"><a href="#quick-start">Quick start</a> · <a href="#agent-setup">Agent setup</a> · <a href="docs/REFERENCE.md">Reference</a> · <a href="evals/README.md">Evaluations</a></p>
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#agent-setup">Agent setup</a> · <a href="docs/REFERENCE.md">Reference</a> · <a href="evals/README.md">Evaluations</a> · <a href="docs/ROADMAP.md">Roadmap</a></p>
 
 ## Quick start
 
