@@ -158,8 +158,7 @@ fn cmd_rewrite(args: &[String]) -> i32 {
     }
 }
 
-const RECALL_SLICE_USAGE: &str = "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE | --fixed-strings LITERAL [--max-bytes N]]";
-const RECALL_LITERAL_BYTES: usize = 4000;
+const RECALL_SLICE_USAGE: &str = "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE | --fixed-strings LITERAL [--fixed-strings LITERAL ...] [--max-bytes N]]";
 
 fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let mut list = false;
@@ -167,7 +166,7 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let mut do_prune = false;
     let mut id: Option<&str> = None;
     let mut slice: Option<RecallSlice> = None;
-    let mut literal = None;
+    let mut literals = Vec::new();
     let mut max_bytes = None;
     let mut index = 0usize;
     while index < args.len() {
@@ -202,10 +201,10 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
             "--fixed-strings" => {
                 index += 1;
                 let term = args.get(index).ok_or("usage: --fixed-strings LITERAL")?;
-                if literal.is_some() || term.is_empty() || term.contains(['\r', '\n']) {
+                if term.is_empty() || term.contains(['\r', '\n']) {
                     return Err("usage: --fixed-strings LITERAL".into());
                 }
-                literal = Some(term.as_str());
+                literals.push(term.as_str());
             }
             "--max-bytes" => {
                 index += 1;
@@ -228,10 +227,11 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     if json && !list {
         return Err("usage: esuna recall --list [--json]".into());
     }
-    if (list && (slice.is_some() || literal.is_some())) || (slice.is_some() && literal.is_some()) {
+    let has_literals = !literals.is_empty();
+    if (list && (slice.is_some() || has_literals)) || (slice.is_some() && has_literals) {
         return Err(RECALL_SLICE_USAGE.into());
     }
-    if max_bytes.is_some() && literal.is_none() {
+    if max_bytes.is_some() && !has_literals {
         return Err("--max-bytes requires --fixed-strings".into());
     }
     let dir = recall_dir();
@@ -248,13 +248,8 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let id = id.ok_or("usage: esuna recall <hash|prefix|path>")?;
     let path = resolve(&dir, id)?;
     let bytes = read_archive(&path)?;
-    if let Some(literal) = literal {
-        return recall_literal(
-            &path,
-            &bytes,
-            literal,
-            max_bytes.unwrap_or(RECALL_LITERAL_BYTES),
-        );
+    if has_literals {
+        return recall::literal::run(&path, &bytes, literals, max_bytes);
     }
     let mut stdout = std::io::stdout().lock();
     use std::io::Write;
@@ -277,67 +272,6 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
         history::record_recall(&hash, "recall");
     }
     Ok(0)
-}
-
-fn recall_literal(
-    path: &std::path::Path,
-    bytes: &[u8],
-    literal: &str,
-    max_bytes: usize,
-) -> Result<i32, String> {
-    use std::io::Write;
-
-    let text =
-        std::str::from_utf8(bytes).map_err(|_| "literal recall requires a UTF-8 text archive")?;
-    if text.contains('\0') {
-        return Err("literal recall requires a text archive without NUL bytes".into());
-    }
-
-    let mut remaining = max_bytes;
-    let mut omitted = None;
-    {
-        let mut stdout = std::io::stdout().lock();
-        for (index, piece) in text.split_inclusive('\n').enumerate() {
-            if !piece.contains(literal) {
-                continue;
-            }
-            if piece.len() > remaining {
-                omitted.get_or_insert(index + 1);
-                continue;
-            }
-            stdout
-                .write_all(piece.as_bytes())
-                .map_err(|err| err.to_string())?;
-            remaining -= piece.len();
-        }
-        stdout.flush().map_err(|err| err.to_string())?;
-    }
-    if let Some(row) = omitted {
-        let guidance = format!("esuna: matching lines omitted. Use --lines {row}:{row} to read the first omitted archive line.\n");
-        let short = "esuna: matching lines omitted\n";
-        let hint = [guidance.as_str(), short]
-            .into_iter()
-            .find(|hint| hint.len() <= remaining);
-        if let Some(hint) = hint {
-            std::io::stderr()
-                .lock()
-                .write_all(hint.as_bytes())
-                .map_err(|err| err.to_string())?;
-        }
-    }
-    let delivered = remaining < max_bytes;
-    if delivered {
-        if let Some(hash) = recall::archive_hash(path) {
-            history::record_recall(&hash, "lines");
-        }
-    }
-    Ok(if omitted.is_some() {
-        3
-    } else if delivered {
-        0
-    } else {
-        1
-    })
 }
 
 enum RecallSlice {
@@ -570,7 +504,7 @@ esuna {version} — filter agent command output
                                  --tail N          print the last N lines
                                  --grep RE         print lines matching RE
                                  --fixed-strings LITERAL
-                                                   print matching whole lines
+                                                   print whole matching lines (repeatable)
                                  --max-bytes N     limit literal lookup output (default 4000)
   esuna query <hash|prefix> <terms...>
                                  search an overflow index

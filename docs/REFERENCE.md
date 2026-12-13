@@ -10,7 +10,7 @@ This page covers details for people configuring Esuna, reviewing its data handli
 | `esuna --focus LITERAL [--focus LITERAL ...] -- rg -n [args...]` | Prioritize numbered payload rows containing any known literal while preserving the original search. Also supports `grep` |
 | `esuna rewrite -- <command>` | Print a rewritten command for a host to execute |
 | `esuna --then '<shaper>' [--] <tool> [args...]` | Run a tool, then apply `head`, `tail`, or `grep` to stdout. The shaper still runs when output filtering is disabled or unsafe |
-| `esuna recall <hash\|prefix\|path>` | Read archived output. Supports `--list [--json]`, `--prune`, `--lines A:B`, `--head N`, `--tail N`, `--grep RE`, and bounded `--fixed-strings LITERAL` |
+| `esuna recall <hash\|prefix\|path>` | Read archived output. Supports `--list [--json]`, `--prune`, `--lines A:B`, `--head N`, `--tail N`, `--grep RE`, and bounded, repeatable `--fixed-strings LITERAL` |
 | `esuna query <hash\|prefix> <terms...>` | Search an available overflow index. Supports `--limit`, `--context`, `--max-bytes`, `--regex`, `--fts`, and `--json` |
 | `esuna trust [--path dir] [--yes]` | Approve project-local filters |
 | `esuna trust --status [--json]` | Check whether project-local filters are trusted |
@@ -57,9 +57,9 @@ This prints `env FOO=1 esuna cargo test`.
 | Code | Meaning |
 |---|---|
 | **0** | Help or version, successful hook, passing `filters test`, an `eval` result that is ok, not recorded, or inconclusive, or successful `recall --fixed-strings` |
-| **1** | `rewrite` left the command untouched, a capped query could not fit a matching result, filter tests failed, evaluation found a fidelity violation, dispatch error, project filter is untrusted, or `recall --fixed-strings` found no hit (silently) or rejected invalid input (with a diagnostic) |
+| **1** | `rewrite` left the command untouched, a capped query could not fit a matching result, filter tests failed, evaluation found a fidelity violation, dispatch error, project filter is untrusted, or literal recall found no hit (silently) or rejected invalid input (with a diagnostic) |
 | **2** | Required command is missing, the `--then` shaper is unsupported, or evaluation found a configured regression |
-| **3** | `rewrite` produced a rewritten command, or `recall --fixed-strings` omitted a matching line because it exceeded the byte cap |
+| **3** | `rewrite` produced a rewritten command, or literal recall omitted a matching line because it exceeded the byte cap |
 | **127** | Child process could not be spawned |
 | **Tool status** | Successful execute or passthrough returns the child tool's exit status |
 | **128 + signal** | Unix signal exit |
@@ -78,7 +78,9 @@ The default archive directory is `$HOME/.local/share/esuna/recall`, or `.esuna/r
 
 Large archives and output with omitted lines can be searched with `esuna query`. Esuna indexes a redacted archive when the original or archive is at least 12,288 bytes, or when the displayed output omitted lines. Indexing is best-effort. If the database is unavailable, the command status remains unchanged and the archive can still be read with `esuna recall`. Search terms are quoted by default for FTS. `--fts` passes raw FTS5 syntax, and `--regex` searches chunks with a regular expression. Query defaults are 5 results, 2 context lines, and 4,000 output bytes. The byte cap includes the complete rendered response. When a hit needs a shorter preview, Esuna keeps whole matching lines before optional context and reports their line range. If no complete matching line fits, the command exits 1 and writes a bounded recovery hint to stderr when space permits. Very small caps can leave no room for that hint. Successful JSON output remains valid, including empty results and `--limit 0`, when the result fits the cap.
 
-When you know a literal that appears in an archived line, `esuna recall --fixed-strings` scans the archive directly. It matches case-sensitively, treats punctuation literally, returns complete matching lines, and continues to later matches if an earlier line does not fit. Its default 4,000-byte cap covers output and any omission hint. This works without an overflow index and differs from `--grep`, which accepts a regular expression and exits successfully when there are no hits.
+With one `--fixed-strings` literal, recall matches case-sensitively, treats punctuation literally, returns complete matching lines, and continues to later matches if an earlier line does not fit. With several literals, repeat the flag to scan the archive once and select the union of matching physical lines. Each line keeps its original bytes and position, even when it matches more than one literal.
+
+The default 4,000-byte output cap includes the omission hint. For a multi-literal lookup, Esuna gives each new literal a first whole-line representative when it fits alongside earlier representatives. A later hit for a new literal can replace extra hits for a literal already shown. Selection is best-effort. If representative lines cannot all fit together, some keys may remain uncovered. A row skipped before a later representative opens space is not reconsidered. Any omitted matching line returns exit 3, including when no line fits. The cap limits displayed output, while the archive is still loaded for lookup. Literal recall works without an overflow index. `--grep` accepts a regular expression and exits successfully when there are no hits.
 
 The examples use an illustrative hash prefix. Replace it with your own hash prefix for `esuna query` or `esuna recall`. The `esuna recall` command also accepts the path printed after `raw:` in your command output.
 
@@ -87,6 +89,7 @@ esuna recall 3041fb06
 esuna query 3041fb06 compiler error
 esuna recall 3041fb06 --lines 20:40
 esuna recall 3041fb06 --fixed-strings 'request.id=7821' --max-bytes 4096
+esuna recall 3041fb06 --fixed-strings 'request.id=7821' --fixed-strings 'request.id=9934'
 ```
 
 The `runs` table stores command class, filter id, exit status, elapsed time, byte and token estimates, lossy status, recall hash, a working-directory hash, optional session id, and a hash of shown text. It does not store command arguments, paths, or output in those rows. `last_run` stores a short output tail and hashes of session, project, command, and raw output. SQLite can also hold indexed chunks from redacted archives. `ESUNA_HISTORY=0` disables the database. `ESUNA_DATA_DIR` selects the data directory, which defaults to `~/.local/share/esuna`. The database file is `esuna.db`. A corrupt or unreadable database does not change the command's exit status, though indexing is skipped.

@@ -371,6 +371,164 @@ fn literal_recall_cap_counts_bytes_for_complete_results() {
 }
 
 #[test]
+fn batched_literal_recall_returns_the_exact_ordered_union() {
+    let archive = LiteralArchive::new(
+        "first -[probe]. é\r\nnear -pX e\nsecond é\nsecond é\nlast \t--focus".as_bytes(),
+    );
+    let output = archive.recall(&[
+        "--fixed-strings",
+        "é",
+        "abcdefab",
+        "--fixed-strings",
+        "-[probe].",
+        "--fixed-strings",
+        "é",
+        "--fixed-strings",
+        "--focus",
+        "--fixed-strings",
+        "\t",
+        "--fixed-strings",
+        "missing",
+    ]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        output.stdout,
+        "first -[probe]. é\r\nsecond é\nsecond é\nlast \t--focus".as_bytes(),
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn batched_literal_recall_prioritizes_later_keys_and_reports_the_earliest_omission() {
+    let first = "id=common start\n";
+    let rare = format!("id=rare é {}\r\n", "r".repeat(40));
+    let last = "end id=last";
+    let archive = LiteralArchive::new(
+        format!("{first}id=common {}\nnoise\n{rare}{last}", "x".repeat(115)).as_bytes(),
+    );
+    let output = archive.recall(&[
+        "abcdefab",
+        "--fixed-strings",
+        "id=last",
+        "--fixed-strings",
+        "id=common",
+        "--fixed-strings",
+        "id=rare",
+        "--max-bytes",
+        "180",
+    ]);
+    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(output.stdout, format!("{first}{rare}{last}").as_bytes());
+    let hint = String::from_utf8(output.stderr).unwrap();
+    assert!(hint.contains("--lines 2:2"), "{hint}");
+    assert!(output.stdout.len() + hint.len() <= 180);
+}
+
+#[test]
+fn batched_literal_recall_counts_all_overlapping_keys_on_a_retained_line() {
+    let archive = LiteralArchive::new(b"ABC\nBC extra\nD\n");
+    for absent in [&[][..], &["Q", "R", "S", "T", "U", "V", "W", "X"][..]] {
+        let mut args = vec![
+            "abcdefab",
+            "--fixed-strings",
+            "AB",
+            "--fixed-strings",
+            "BC",
+            "--fixed-strings",
+            "D",
+            "--max-bytes",
+            "13",
+        ];
+        for &literal in absent {
+            args.extend(["--fixed-strings", literal]);
+        }
+        let output = archive.recall(&args);
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(output.stdout, b"ABC\nD\n");
+        assert!(output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn batched_literal_recall_keeps_a_late_key_in_dense_overlapping_matches() {
+    let frequent = format!("{}\n", "a".repeat(1000));
+    let rare = "id=rare\n";
+    let archive = LiteralArchive::new(format!("{}{rare}", frequent.repeat(256)).as_bytes());
+    let overlaps: Vec<_> = (1..=512).map(|count| "a".repeat(count)).collect();
+    for count in [12, 600] {
+        let misses: Vec<_> = (0..count).map(|index| format!("absent-{index}")).collect();
+        let mut args = vec!["abcdefab", "--fixed-strings", "id=rare"];
+        for literal in misses.iter().chain(&overlaps) {
+            args.extend(["--fixed-strings", literal.as_str()]);
+        }
+        let output = archive.recall(&args);
+        assert_eq!(output.status.code(), Some(3), "{count} absent keys");
+        assert_eq!(
+            output.stdout,
+            format!("{}{rare}", frequent.repeat(3)).as_bytes()
+        );
+        assert!(output.stdout.len() + output.stderr.len() <= 4000);
+    }
+}
+
+#[test]
+fn batched_literal_recall_can_represent_a_key_after_an_oversized_match() {
+    let first_fit = "id=new\r\n";
+    let last_fit = "id=old π";
+    let archive = LiteralArchive::new(
+        format!("id=old {}\n{first_fit}{last_fit}", "x".repeat(5000)).as_bytes(),
+    );
+    for (cap, expected) in [
+        (0, "".to_string()),
+        (first_fit.len(), first_fit.to_string()),
+        (4000, format!("{first_fit}{last_fit}")),
+    ] {
+        let output = archive.recall(&[
+            "abcdefab",
+            "--fixed-strings",
+            "id=old",
+            "--fixed-strings",
+            "id=new",
+            "--max-bytes",
+            &cap.to_string(),
+        ]);
+        assert_eq!(output.status.code(), Some(3), "cap {cap}");
+        assert_eq!(output.stdout, expected.as_bytes(), "cap {cap}");
+        assert!(output.stdout.len() + output.stderr.len() <= cap);
+    }
+
+    let no_hit = archive.recall(&[
+        "abcdefab",
+        "--fixed-strings",
+        "ID=old",
+        "--fixed-strings",
+        "missing",
+        "--max-bytes",
+        &usize::MAX.to_string(),
+    ]);
+    assert_eq!(no_hit.status.code(), Some(1));
+    assert!(no_hit.stdout.is_empty() && no_hit.stderr.is_empty());
+}
+
+#[test]
+fn duplicate_literals_preserve_the_single_key_selection() {
+    let archive = LiteralArchive::new(b"hit\nhit\nhit\n");
+    let single = archive.recall(&["abcdefab", "--fixed-strings", "hit", "--max-bytes", "8"]);
+    let duplicates = archive.recall(&[
+        "abcdefab",
+        "--fixed-strings",
+        "hit",
+        "--fixed-strings",
+        "hit",
+        "--max-bytes",
+        "8",
+    ]);
+    assert_eq!(duplicates.status.code(), single.status.code());
+    assert_eq!(duplicates.stdout, single.stdout);
+    assert_eq!(duplicates.stderr, single.stderr);
+}
+
+#[test]
 fn literal_recall_rejects_bad_flags_and_unsafe_text_without_emitting_matches() {
     let archive = LiteralArchive::new(b"key\n");
     for args in [
@@ -378,7 +536,22 @@ fn literal_recall_rejects_bad_flags_and_unsafe_text_without_emitting_matches() {
         &["abcdefab", "--fixed-strings", "key\n"],
         &["abcdefab", "--fixed-strings", "key\r"],
         &["abcdefab", "--fixed-strings"],
-        &["abcdefab", "--fixed-strings", "key", "--fixed-strings", "x"],
+        &["abcdefab", "--fixed-strings", "key", "--fixed-strings"],
+        &["abcdefab", "--fixed-strings", "key", "--fixed-strings", ""],
+        &[
+            "abcdefab",
+            "--fixed-strings",
+            "key",
+            "--fixed-strings",
+            "bad\rterm",
+        ],
+        &[
+            "abcdefab",
+            "--fixed-strings",
+            "key",
+            "--fixed-strings",
+            "bad\nterm",
+        ],
         &["abcdefab", "--fixed-strings", "key", "--grep", "key"],
         &["abcdefab", "--head", "1", "--fixed-strings", "key"],
         &["--list", "--fixed-strings", "key"],
@@ -401,10 +574,21 @@ fn literal_recall_rejects_bad_flags_and_unsafe_text_without_emitting_matches() {
     }
     for bytes in [&b"key\n\xff"[..], &b"key\n\0"[..]] {
         let archive = LiteralArchive::new(bytes);
-        let output = archive.recall(&["abcdefab", "--fixed-strings", "key"]);
-        assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
-        assert!(!output.stderr.is_empty());
+        for args in [
+            &["abcdefab", "--fixed-strings", "key"][..],
+            &[
+                "abcdefab",
+                "--fixed-strings",
+                "key",
+                "--fixed-strings",
+                "missing",
+            ],
+        ] {
+            let output = archive.recall(args);
+            assert_eq!(output.status.code(), Some(1));
+            assert!(output.stdout.is_empty());
+            assert!(!output.stderr.is_empty());
+        }
     }
 }
 
@@ -418,13 +602,44 @@ fn literal_recall_records_history_only_when_it_delivers_lines() {
         );
         assert_eq!(output.status.code(), Some(expected));
     }
+    for (terms, cap, expected) in [
+        (["missing", "absent"], "100", 1),
+        (["priority", "key"], "0", 3),
+    ] {
+        let output = archive.recall_with_history(
+            "1",
+            &[
+                "abcdefab",
+                "--fixed-strings",
+                terms[0],
+                "--fixed-strings",
+                terms[1],
+                "--max-bytes",
+                cap,
+            ],
+        );
+        assert_eq!(output.status.code(), Some(expected));
+        assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    }
+    let batched = archive.recall_with_history(
+        "1",
+        &[
+            "abcdefab",
+            "--fixed-strings",
+            "priority",
+            "--fixed-strings",
+            "key",
+        ],
+    );
+    assert_eq!(batched.status.code(), Some(0));
+    assert_eq!(batched.stdout, b"priority key\nkey\n");
     let db = rusqlite::Connection::open(archive.root.path().join("data/esuna.db")).unwrap();
     let (count, via): (usize, String) = db
         .query_row("SELECT COUNT(*), MIN(via) FROM recalls", [], |row| {
             Ok((row.get(0)?, row.get(1)?))
         })
         .unwrap();
-    assert_eq!((count, via.as_str()), (1, "lines"));
+    assert_eq!((count, via.as_str()), (2, "lines"));
 }
 
 #[test]
@@ -433,7 +648,7 @@ fn literal_recall_reads_redacted_gzip_and_rejects_corrupt_archives() {
     let root = archive.root.path();
     let stored = store_with(
         root,
-        "password=samplepass\r\n",
+        "password=samplepass\r\nstate=ready\n",
         &RecallPolicy {
             compress: true,
             redact: true,
@@ -450,10 +665,31 @@ fn literal_recall_reads_redacted_gzip_and_rejects_corrupt_archives() {
     assert_eq!(redacted.status.code(), Some(0));
     assert_eq!(redacted.stdout, b"password=[REDACTED:assignment]\r\n");
     assert!(redacted.stderr.is_empty());
+    let batched = archive.recall(&[
+        path,
+        "--fixed-strings",
+        "samplepass",
+        "--fixed-strings",
+        "[REDACTED:assignment]",
+        "--fixed-strings",
+        "state=ready",
+    ]);
+    assert_eq!(batched.status.code(), Some(0));
+    assert_eq!(
+        batched.stdout,
+        b"password=[REDACTED:assignment]\r\nstate=ready\n"
+    );
+    assert!(batched.stderr.is_empty());
 
     let corrupt = root.join("broken.raw.gz");
     fs::write(&corrupt, b"not gzip").unwrap();
-    let output = archive.recall(&[corrupt.to_str().unwrap(), "--fixed-strings", "not"]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty() && !output.stderr.is_empty());
+    let path = corrupt.to_str().unwrap();
+    for args in [
+        &[path, "--fixed-strings", "not"][..],
+        &[path, "--fixed-strings", "not", "--fixed-strings", "gzip"],
+    ] {
+        let output = archive.recall(args);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty() && !output.stderr.is_empty());
+    }
 }

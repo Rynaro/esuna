@@ -254,18 +254,22 @@ fn repeated_focus_keeps_exact_hits_once_and_runs_the_broad_child_once() {
     assert_eq!(many.stdout, output.stdout);
 }
 
-#[test]
-fn repeated_focus_falls_back_when_the_match_union_cannot_fit() {
-    let raw: String = (1..=800)
+fn overfull_focus_rows() -> String {
+    (1..=800)
         .map(|row| {
             let key = match row {
                 251..=265 => "id=batch-east",
                 511..=525 => "id=batch-west",
                 _ => "id=ordinary",
             };
-            format!("queue.log:{row}:task {key} {}\n", "ready ".repeat(19))
+            format!("queue.log:{row}:task {key} {}\n", "ready ".repeat(16))
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn repeated_focus_falls_back_when_the_match_union_cannot_fit() {
+    let raw = overfull_focus_rows();
     let fixture = SearchFixture::new(&raw, "");
     let args = ["rg", "-nH", "task", "queue.log"];
     for key in ["id=batch-east", "id=batch-west"] {
@@ -282,6 +286,53 @@ fn repeated_focus_falls_back_when_the_match_union_cannot_fit() {
         assert_eq!(output.stdout, ordinary.stdout);
         assert_eq!(output.stderr, ordinary.stderr);
     }
+}
+
+#[test]
+fn batched_recall_recovers_the_overfull_focus_union_without_the_source() {
+    let raw = overfull_focus_rows();
+    let keys = ["id=batch-east", "id=batch-west"];
+    let expected: String = raw
+        .split_inclusive('\n')
+        .filter(|line| keys.iter().any(|key| line.contains(key)))
+        .collect();
+    assert_eq!(expected.lines().count(), 30);
+    assert!((3073..=4000).contains(&expected.len()));
+
+    let fixture = SearchFixture::new(&raw, "printf '%s\\n' run >> invoked");
+    let output = fixture
+        .focus_many(&keys, &["rg", "-nH", "task", "queue.log"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let shown = String::from_utf8(output.stdout).unwrap();
+    assert!(!shown.contains("lines omitted from focused preview"));
+    assert!(!shown.contains("query: esuna query"));
+    let receipt = shown
+        .lines()
+        .find_map(|line| line.strip_prefix("raw: "))
+        .unwrap();
+    let (archive, _) = receipt.split_once(" bytes=").unwrap();
+
+    let dir = fixture.0.path();
+    fs::remove_file(dir.join("matches")).unwrap();
+    let recovered = fixture
+        .command()
+        .args([
+            "recall",
+            archive,
+            "--fixed-strings",
+            keys[0],
+            "--fixed-strings",
+            keys[1],
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(recovered.status.code(), Some(0));
+    assert_eq!(recovered.stdout, expected.as_bytes());
+    assert!(recovered.stderr.is_empty());
+    assert_eq!(fs::read_to_string(dir.join("invoked")).unwrap(), "run\n");
 }
 
 #[test]

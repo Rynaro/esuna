@@ -159,6 +159,35 @@ python3 -B evals/outcome_eval.py \
 
 The local screen used no model calls or provider usage.
 
+## Multi-target archive lookup
+
+`esuna recall REF --fixed-strings KEY ...` scans one stored archive for the union of caller-supplied literals. Runtime commit `d030034` was compared with merged PR #12 (`2651a40`) across seven synthetic archive shapes and five seeded layouts per shape. Each arm used the same frozen plain or gzip archive. The 4,000-byte display cap includes stderr omission hints.
+
+| Approach | Calls | Present key instances recovered | Exact complete visible results |
+| --- | ---: | ---: | ---: |
+| Batched fixed strings | 35 | 85/85 | 25/35 |
+| Repeated fixed strings | 105 | 85/85 | 25/35 |
+| One regex lookup | 35 | 75/85 | 25/35 |
+| Native `rg -z -F` | 35 | 75/85 | 25/35 |
+
+The key total spans 30 trials with at least one present key. Five all-absent trials are excluded from key coverage and counted among the exact results. In the crowded-middle case, batching and repeated lookups recovered all three keys in all five trials. The one-pass regex and ripgrep commands produced all matching rows before projection, but their simulated host displays showed only the early common key because two rare matches fell outside the head/tail view. The 4,000-byte limit applies separately to each command. Ten of the 35 trials still omitted matching rows under that limit. Batched lookup returns exit 3 in those cases and preserves the first affordable representative for each new key. A later hit for a new literal can replace extra hits for a literal already shown.
+
+Batched lookup returned 425 whole matching rows across the screen. Repeated lookups returned 445 because each literal had a separate 4,000-byte budget. Both methods covered the same 85 present literal instances.
+
+At a 256-byte cap, batching recovered 83/85 present key instances, compared with 85/85 for repeated lookups and 70/85 for each one-pass control. At 128 KiB, all approaches returned exact complete results in 35/35 trials. Runtime medians are local subprocess measurements and do not represent model or provider speed.
+
+Reproduce the comparison from the repository root. Build Esuna and provide the merged PR #12 binary as the baseline. `rg` and `gzip` must be available on `PATH`.
+
+```sh
+cargo build --release --locked
+python3 -B evals/recall_bench.py \
+  --baseline /path/to/esuna-2651a40 \
+  --candidate target/release/esuna \
+  --trials 5 --host-bytes 4000 > /tmp/recall-report.json
+```
+
+The local reports measure command output and simulated host display only. This screening used no live model calls and recorded no provider costs.
+
 ## Importing a real host run
 
 The scorer consumes `plan.json`, `oracle.json`, and `records.json`. The synthetic `dataset(evidence="host")` in `test_outcome_eval.py` demonstrates the schema but is not host evidence. A real plan uses `schema`, `evidence: "host"`, `candidate`, `seed`, `arms`, `runtime` (`host`, `model`, `effort`, `display_limit`), `caches`, `blocks`, `max_retries`, and `tasks`. Each task has `id`, `workflow`, `kind`, and compared `arms`, plus a distinct `fixture_sha256`. `confirmatory` pins `min_tasks`, `min_blocks`, `oracle_sha256`, and `spend_cap_usd_micros`. The minimum design uses 20 distinct tasks and five blocks, but meeting those counts alone does not guarantee a pass. Keep workflows and cache strata separate. The oracle's `answers` maps task IDs to exact answer keys. Jest keys contain `suite`, `test`, `expected`, `received`, and `location`. Search keys contain `path`, `line`, and `text`.
