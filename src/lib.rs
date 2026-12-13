@@ -19,6 +19,7 @@ mod cmd_trust;
 mod collapse;
 mod config;
 mod db;
+mod diagnostics;
 mod discover;
 mod dsl;
 pub mod eval;
@@ -79,6 +80,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
         "rewrite" => Ok(cmd_rewrite(&args[1..])),
         "recall" => cmd_recall(&args[1..]),
         "records" => records::run(&args[1..]),
+        "diagnostics" => diagnostics::run(&args[1..]),
         "trust" => cmd_trust::cmd_trust(&args[1..]),
         "untrust" => cmd_trust::cmd_untrust(&args[1..]),
         "hook" => cmd_hook(&args[1..]),
@@ -548,6 +550,8 @@ esuna {version} — filter agent command output
                                  --regex --fts --json
   esuna records [FILE|-]        select whole JSON or JSONL records within a byte cap
                                  esuna records --help for selection and pagination
+  esuna diagnostics --format cargo|ruff|eslint [FILE|-]
+                                 extract whole findings and count identical repeats
   esuna trust [--path dir] [--yes]
                                  approve project .esuna filters
   esuna trust --status [--path dir] [--json]
