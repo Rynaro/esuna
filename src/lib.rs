@@ -2,6 +2,7 @@
 //! runs the real tool, and shrinks stdout without rewriting conversation history.
 
 mod ansi;
+mod assertion_evidence;
 pub mod budget;
 mod calibrate;
 mod cargo_summary;
@@ -29,6 +30,7 @@ mod history;
 mod hook;
 mod hostrules;
 mod init;
+mod jest_assertions;
 mod learn;
 mod overflow;
 mod pipe;

@@ -406,6 +406,7 @@ fn fidelity_violation_exits_1_before_a_regression() {
                 est_tokens_raw: 3,
                 est_tokens_filtered: 0,
                 fidelity_violations: vec!["cargo test: dropped assertion".to_string()],
+                assertion_evidence: Vec::new(),
             }],
         }],
         notes: vec![esuna::eval::REPLAY_ESTIMATE_NOTE.to_string()],

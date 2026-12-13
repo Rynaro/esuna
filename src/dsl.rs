@@ -169,7 +169,18 @@ fn apply_stage(stage: &Stage, text: &str, filter: &Filter, ctx: &Ctx<'_>) -> (St
             if min_lines.is_some_and(|min| line_count(text) <= min as usize) {
                 (text.to_string(), false)
             } else {
-                changed(budget::apply(text, &limits, ctx.exit_code), text)
+                let jest_preview = (ctx.exit_code == 1
+                    && ctx.pipe.is_none()
+                    && filter.is_registered_builtin("filters/jest.toml", "jest")
+                    && crate::jest_assertions::enabled()
+                    && !ctx.command.contains("--reporters")
+                    && !ctx.command.contains("--json"))
+                .then(|| crate::jest_assertions::compact(text, &limits))
+                .flatten();
+                changed(
+                    jest_preview.unwrap_or_else(|| budget::apply(text, &limits, ctx.exit_code)),
+                    text,
+                )
             }
         }
         Stage::ContextTrim {

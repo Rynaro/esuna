@@ -697,6 +697,11 @@ pub(crate) fn split(text: &str) -> Parts<'_> {
     }
 }
 
+pub(crate) fn render_selection(parts: &Parts<'_>, keep: &[bool], original: &str) -> String {
+    let slots = slots_from(&parts.lines, keep, keep, &Budget::default());
+    assemble(parts, &slots, original, " lines omitted")
+}
+
 fn assemble(parts: &Parts<'_>, slots: &[Slot], original: &str, marker_tail: &str) -> String {
     let unchanged = slots.iter().enumerate().all(|(index, slot)| match slot {
         Slot::Line(text) => parts.lines.get(index).is_some_and(|line| text == line),
