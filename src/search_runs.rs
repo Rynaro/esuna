@@ -1,7 +1,9 @@
-//! Opt-in previews for consecutive, regularly numbered search matches.
+//! Opt-in previews for regular runs and distinct search matches.
 
 use crate::budget::{self, Budget};
 use std::num::NonZeroU64;
+
+mod sample;
 
 const MIN_RUN: usize = 12;
 const MAX_FIELDS: usize = 16;
@@ -9,23 +11,34 @@ const BODY_BYTES: usize = 3 * 1024;
 pub(crate) const DISPLAY_BYTES: usize = 4 * 1024;
 
 #[derive(Clone, Copy)]
-pub(crate) enum Filename {
+enum Filename {
     Auto { single_input: bool },
     Show,
     Hide,
 }
 
-pub(crate) fn enabled(argv: &[&str]) -> Option<Filename> {
-    if std::env::var("ESUNA_SEARCH_RUNS").as_deref() != Ok("1") {
-        return None;
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct Preview {
+    filename: Filename,
+    sample: bool,
+}
+
+pub(crate) fn enabled(argv: &[&str]) -> Option<Preview> {
+    let sample = match std::env::var("ESUNA_SEARCH_RUNS").as_deref() {
+        Ok("1") => false,
+        Ok("sample") => true,
+        _ => return None,
+    };
     let configured = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
     match argv.first() {
         Some(&"rg") if configured("RIPGREP_CONFIG_PATH") => return None,
         Some(&"grep") if configured("GREP_OPTIONS") => return None,
         _ => {}
     }
-    numbered_format(argv)
+    Some(Preview {
+        filename: numbered_format(argv)?,
+        sample,
+    })
 }
 
 fn numbered_format(argv: &[&str]) -> Option<Filename> {
@@ -77,7 +90,22 @@ fn numbered_format(argv: &[&str]) -> Option<Filename> {
     }
 }
 
-pub(crate) fn compact(
+pub(crate) fn preview(
+    text: &str,
+    limits: &Budget,
+    preview: Preview,
+    preview_limit: usize,
+) -> Option<String> {
+    compact(text, limits, preview.filename, preview_limit).or_else(|| {
+        if preview.sample {
+            sample::render(text, limits, preview.filename, preview_limit)
+        } else {
+            None
+        }
+    })
+}
+
+fn compact(
     text: &str,
     limits: &Budget,
     filename: Filename,
@@ -207,13 +235,17 @@ struct Row<'a> {
 }
 
 impl<'a> Row<'a> {
+    fn valid_text(raw: &str, max_len: usize) -> bool {
+        raw.len() <= max_len && !raw.bytes().any(|b| b.is_ascii_control() && b != b'\t')
+    }
+
     fn parse(
         raw: &'a str,
         show_filename: bool,
         check_ambiguous: bool,
         max_len: usize,
     ) -> Option<Self> {
-        if raw.len() > max_len || raw.bytes().any(|b| b.is_ascii_control() && b != b'\t') {
+        if !Self::valid_text(raw, max_len) {
             return None;
         }
         let (path, numbered) = if show_filename {
@@ -313,6 +345,35 @@ fn positive_step(first: u64, next: u64) -> Option<NonZeroU64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sample_prefers_the_regular_preview_when_it_fits() {
+        let raw: String = (1..=400)
+            .map(|i| format!("tasks.log:{i}:loaded task {i:05}\n"))
+            .collect();
+        let limits = budget::effective("grep", None, 0).unwrap();
+        let regular = preview(
+            &raw,
+            &limits,
+            Preview {
+                filename: Filename::Show,
+                sample: false,
+            },
+            BODY_BYTES,
+        )
+        .unwrap();
+        assert!(regular.contains("lines omitted from consecutive matches"));
+        let sample = preview(
+            &raw,
+            &limits,
+            Preview {
+                filename: Filename::Show,
+                sample: true,
+            },
+            BODY_BYTES,
+        );
+        assert_eq!(sample, Some(regular));
+    }
 
     #[test]
     fn decimal_fields_require_exact_literals_and_consistent_steps() {

@@ -171,3 +171,73 @@ fn config_can_supply_output_flags_outside_the_explicit_argv() {
     assert!(output.status.success());
     assert_eq!(legacy.stdout, output.stdout);
 }
+
+#[test]
+fn irregular_sample_keeps_exact_changes_and_balanced_edges() {
+    let raw: String = (1..=1200)
+        .map(|row| {
+            let id = row * row % 65521;
+            let status = if row == 605 { "503" } else { "200" };
+            let event = match row {
+                2 => "worker restarted",
+                433 => "colisão detectada",
+                810 => "error: disk full",
+                _ => "still sending",
+            };
+            format!("logs:backup.log:{row}:request id={id:05} status={status} {event}\n")
+        })
+        .collect();
+    let fixture = SearchFixture::new(&raw, "");
+    let args = ["rg", "-nH", "request", "matches"];
+    let sampled = fixture
+        .command()
+        .env("ESUNA_SEARCH_RUNS", "sample")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(sampled.status.success());
+    assert!(sampled.stderr.is_empty());
+    let shown = String::from_utf8(sampled.stdout).unwrap();
+    assert!(shown.len() <= 4096);
+    for row in [1, 2, 8, 433, 605, 810, 1193, 1200] {
+        let expected = raw.lines().nth(row - 1).unwrap();
+        assert!(shown.lines().any(|line| line == expected), "{expected}");
+    }
+    let omitted: usize = shown
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("… [")?
+                .strip_suffix(" lines omitted from sample]")?
+                .parse::<usize>()
+                .ok()
+        })
+        .sum();
+    assert!(omitted > 1000);
+    assert_eq!(
+        omitted
+            + shown
+                .lines()
+                .filter(|line| line.starts_with("logs:backup.log:"))
+                .count(),
+        1200
+    );
+    let archive = shown
+        .lines()
+        .find_map(|line| line.strip_prefix("raw: "))
+        .and_then(|line| line.split_once(" bytes="))
+        .unwrap()
+        .0;
+    let recalled = fixture
+        .command()
+        .args(["recall", archive])
+        .output()
+        .unwrap();
+    assert!(recalled.status.success());
+    assert_eq!(recalled.stdout, raw.as_bytes());
+    for enabled in [false, true] {
+        let output = fixture.run(enabled, &args);
+        assert!(!String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("lines omitted from sample"));
+    }
+}

@@ -231,7 +231,7 @@ pub(crate) fn present_with_search(
     raw: &str,
     ctx: &Ctx<'_>,
     recall_dir: Option<&Path>,
-    search_format: Option<search_runs::Filename>,
+    search_format: Option<search_runs::Preview>,
 ) -> Shown {
     let mut shown = present_filtered(filter, raw, ctx, recall_dir, search_format);
     let summary_tail = crate::collapse::encode_summary(&shown.text);
@@ -247,7 +247,7 @@ fn present_filtered(
     raw: &str,
     ctx: &Ctx<'_>,
     recall_dir: Option<&Path>,
-    search_format: Option<search_runs::Filename>,
+    search_format: Option<search_runs::Preview>,
 ) -> Shown {
     let (body, fidelity) = shown_body(filter, raw, ctx);
     if fidelity == Fidelity::Lossless {
@@ -274,7 +274,7 @@ fn present_filtered(
     if let Some(format) = search_format.filter(|_| filter.loosen == 0) {
         if let Some(preview) = budget::effective("grep", filter.budget.as_ref(), filter.loosen)
             .and_then(|limits| {
-                search_runs::compact(&lossless, &limits, format, body.len().saturating_sub(1))
+                search_runs::preview(&lossless, &limits, format, body.len().saturating_sub(1))
             })
         {
             if let Some(shown) = archive_preview(
