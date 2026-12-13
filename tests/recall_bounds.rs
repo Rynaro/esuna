@@ -1,8 +1,11 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use esuna::{prune, read_archive, store_with, RecallPolicy};
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 fn policy() -> RecallPolicy {
@@ -284,18 +287,21 @@ impl LiteralArchive {
     }
 
     fn recall_with_history(&self, enabled: &str, args: &[&str]) -> std::process::Output {
+        self.command(enabled).args(args).output().unwrap()
+    }
+
+    fn command(&self, enabled: &str) -> Command {
         let root = self.root.path();
-        esuna(root)
+        let mut command = esuna(root);
+        command
             .current_dir(root)
             .env("ESUNA_CONFIG", root.join("esuna.toml"))
             .env("ESUNA_DATA_DIR", root.join("data"))
             .env_remove("ESUNA_DB_PATH")
             .env("ESUNA_RECALL_DIR", root)
             .env("ESUNA_HISTORY", enabled)
-            .arg("recall")
-            .args(args)
-            .output()
-            .unwrap()
+            .arg("recall");
+        command
     }
 }
 
@@ -311,6 +317,258 @@ fn next_cursor(output: &std::process::Output) -> &str {
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
         })
         .expect("expected a shell-safe continuation cursor")
+}
+
+struct PageSession {
+    child: Child,
+    stdout: Receiver<Vec<u8>>,
+    stderr: Receiver<Vec<u8>>,
+}
+
+impl PageSession {
+    fn start(archive: &LiteralArchive, enabled: &str, args: &[&str]) -> Self {
+        let mut child = archive
+            .command(enabled)
+            .args(args)
+            .arg("--page-session")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdout = read_pipe_lines(child.stdout.take().unwrap());
+        let stderr = read_pipe_lines(child.stderr.take().unwrap());
+        Self {
+            child,
+            stdout,
+            stderr,
+        }
+    }
+
+    fn page(&self, expected: &std::process::Output) {
+        for line in expected.stdout.split_inclusive(|byte| *byte == b'\n') {
+            assert_eq!(
+                self.stdout.recv_timeout(Duration::from_secs(10)).unwrap(),
+                line
+            );
+        }
+        for line in expected.stderr.split_inclusive(|byte| *byte == b'\n') {
+            assert_eq!(
+                self.stderr.recv_timeout(Duration::from_secs(10)).unwrap(),
+                line
+            );
+        }
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        self.child.stdin.as_mut().unwrap().write_all(bytes).unwrap();
+    }
+
+    fn close_input(&mut self) {
+        drop(self.child.stdin.take());
+    }
+
+    fn finish(mut self, code: i32) {
+        assert_eq!(
+            self.stdout.recv_timeout(Duration::from_secs(10)),
+            Err(RecvTimeoutError::Disconnected),
+        );
+        assert_eq!(
+            self.stderr.recv_timeout(Duration::from_secs(10)),
+            Err(RecvTimeoutError::Disconnected),
+        );
+        assert_eq!(self.child.wait().unwrap().code(), Some(code));
+    }
+}
+
+impl Drop for PageSession {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn read_pipe_lines(read: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (send, receive) = mpsc::channel();
+    thread::spawn(move || {
+        let mut reader = BufReader::new(read);
+        loop {
+            let mut line = Vec::new();
+            if reader.read_until(b'\n', &mut line).unwrap() == 0 || send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    receive
+}
+
+#[test]
+fn literal_session_matches_standalone_pages_on_one_snapshot() {
+    let line = format!("name=π tag=k {}\r\n", "q".repeat(69));
+    let tail = line.trim_end_matches(['\r', '\n']);
+    let text = format!("{line}skip\n{line}{line}{tail}");
+    let archive = LiteralArchive::new(b"unused");
+    let path = archive.root.path().join("2222222222222222.raw.gz");
+    let pack = |contents: &str| {
+        let mut writer = flate2::write::GzEncoder::new(
+            fs::File::create(&path).unwrap(),
+            flate2::Compression::default(),
+        );
+        writer.write_all(contents.as_bytes()).unwrap();
+        writer.finish().unwrap();
+    };
+    pack(&text);
+    let args = [
+        "22222222",
+        "--fixed-strings",
+        "name=π",
+        "--fixed-strings",
+        "tag=k",
+        "--max-bytes",
+        "128",
+    ];
+    let standalone = |extra: &[&str]| {
+        let mut options = args.to_vec();
+        options.extend_from_slice(extra);
+        archive.recall(&options)
+    };
+    let first = standalone(&["--page"]);
+    let second = standalone(&["--cursor", next_cursor(&first)]);
+    let third = standalone(&["--cursor", next_cursor(&second)]);
+    let last = standalone(&["--cursor", next_cursor(&third)]);
+    assert_eq!(last.status.code(), Some(0));
+    assert_eq!(
+        [&first, &second, &third, &last]
+            .map(|page| page.stdout.as_slice())
+            .concat(),
+        format!("{line}{line}{line}{tail}").as_bytes(),
+    );
+
+    let mut session = PageSession::start(&archive, "1", &args);
+    session.page(&first);
+    assert_eq!(
+        session.stdout.recv_timeout(Duration::from_millis(40)),
+        Err(RecvTimeoutError::Timeout),
+    );
+    pack(&text.replace('q', "z"));
+    let stale = standalone(&["--cursor", next_cursor(&first)]);
+    assert_eq!(stale.status.code(), Some(1));
+    assert!(stale.stdout.is_empty());
+    session.write(b"\r\n");
+    session.page(&second);
+    session.write(b"\n");
+    session.page(&third);
+    session.write(b"\n");
+    session.page(&last);
+    session.finish(0);
+
+    let db = rusqlite::Connection::open(archive.root.path().join("data/esuna.db")).unwrap();
+    let count: usize = db
+        .query_row("SELECT COUNT(*) FROM recalls", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 4);
+}
+
+#[test]
+fn literal_session_eof_preserves_a_standalone_cursor() {
+    let short = b"key first\n";
+    let long = format!("key {}", "z".repeat(65));
+    let archive = LiteralArchive::new(format!("key first\n{long}").as_bytes());
+    let first = archive.recall(&[
+        "abcdefab",
+        "--fixed-strings",
+        "key",
+        "--max-bytes",
+        "64",
+        "--page",
+    ]);
+    assert_eq!(first.stdout, short);
+    let mut session = PageSession::start(
+        &archive,
+        "1",
+        &["abcdefab", "--fixed-strings", "key", "--max-bytes", "64"],
+    );
+    session.page(&first);
+    session.close_input();
+    session.finish(3);
+    let resumed = archive.recall(&[
+        "abcdefab",
+        "--fixed-strings",
+        "key",
+        "--cursor",
+        next_cursor(&first),
+    ]);
+    assert_eq!(resumed.status.code(), Some(0));
+    assert_eq!(resumed.stdout, long.as_bytes());
+    let db = rusqlite::Connection::open(archive.root.path().join("data/esuna.db")).unwrap();
+    let count: usize = db
+        .query_row("SELECT COUNT(*) FROM recalls", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn literal_session_stops_after_blocked_or_invalid_request() {
+    let archive =
+        LiteralArchive::new(format!("hit first\nhit {}\nhit last", "z".repeat(99)).as_bytes());
+    let args = ["abcdefab", "--fixed-strings", "hit", "--max-bytes", "64"];
+    let first = archive.recall(&[&args[..], &["--page"]].concat());
+    let cursor = next_cursor(&first);
+    let blocked = archive.recall(&[&args[..], &["--cursor", cursor]].concat());
+    assert_eq!(blocked.status.code(), Some(3));
+    assert!(blocked.stdout.is_empty());
+    assert!(blocked.stderr.starts_with(b"--max-bytes "));
+    let mut session = PageSession::start(&archive, "0", &args);
+    session.page(&first);
+    session.write(b"\n");
+    session.page(&blocked);
+    session.finish(3);
+    let resumed = archive.recall(&["abcdefab", "--fixed-strings", "hit", "--cursor", cursor]);
+    assert_eq!(resumed.status.code(), Some(0));
+    assert_eq!(
+        resumed.stdout,
+        format!("hit {}\nhit last", "z".repeat(99)).as_bytes()
+    );
+
+    let mut session = PageSession::start(&archive, "0", &args);
+    session.page(&first);
+    session.write(b"x\n");
+    assert_eq!(
+        session
+            .stderr
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap(),
+        b"esuna: expected a newline or EOF on --page-session stdin\n",
+    );
+    session.finish(1);
+}
+
+#[test]
+fn literal_session_matches_single_page_and_no_hit_exits() {
+    let archive = LiteralArchive::new(b"hit\n");
+    for (term, cap, expected_code) in [("hit", "4", 0), ("missing", "4", 1), ("hit", "0", 3)] {
+        let args = ["abcdefab", "--fixed-strings", term, "--max-bytes", cap];
+        let page = archive.recall(&[&args[..], &["--page"]].concat());
+        let session = PageSession::start(&archive, "0", &args);
+        session.page(&page);
+        session.finish(expected_code);
+    }
+    for args in [
+        &["abcdefab"][..],
+        &["abcdefab", "--fixed-strings", "hit", "--page"],
+        &["abcdefab", "--fixed-strings", "hit", "--cursor", "bad"],
+        &["--list", "--fixed-strings", "hit"],
+        &["abcdefab", "--fixed-strings", "hit", "--grep", "hit"],
+        &["abcdefab", "--fixed-strings", "hit", "--prune"],
+    ] {
+        let session = PageSession::start(&archive, "0", args);
+        assert!(!session
+            .stderr
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .is_empty());
+        session.finish(1);
+    }
 }
 
 #[test]

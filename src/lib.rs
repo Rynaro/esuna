@@ -158,7 +158,7 @@ fn cmd_rewrite(args: &[String]) -> i32 {
     }
 }
 
-const RECALL_SLICE_USAGE: &str = "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE | --fixed-strings LITERAL [--fixed-strings LITERAL ...] [--max-bytes N] [--page | --cursor TOKEN]]";
+const RECALL_SLICE_USAGE: &str = "usage: esuna recall <hash|prefix|path> [--lines A:B | --head N | --tail N | --grep RE | --fixed-strings LITERAL [--fixed-strings LITERAL ...] [--max-bytes N] [--page | --cursor TOKEN | --page-session]]";
 
 fn cmd_recall(args: &[String]) -> Result<i32, String> {
     let mut list = false;
@@ -215,16 +215,25 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
                 let value = args.get(index).ok_or("usage: --max-bytes N")?;
                 max_bytes = Some(parse_count("--max-bytes", value)?);
             }
-            "--page" | "--cursor" => {
+            "--page" | "--cursor" | "--page-session" => {
                 if page.is_some() {
-                    return Err("use --page or --cursor once per recall".into());
+                    return Err(if arg == "--page-session"
+                        || matches!(page, Some(recall::page::Request::Session))
+                    {
+                        "use --page, --cursor, or --page-session once per recall"
+                    } else {
+                        "use --page or --cursor once per recall"
+                    }
+                    .into());
                 }
-                page = Some(if arg == "--page" {
-                    recall::page::Request::First
-                } else {
-                    index += 1;
-                    let token = args.get(index).ok_or("usage: --cursor TOKEN")?;
-                    recall::page::Request::Resume(recall::page::Cursor::parse(token)?)
+                page = Some(match arg.as_str() {
+                    "--page" => recall::page::Request::First,
+                    "--page-session" => recall::page::Request::Session,
+                    _ => {
+                        index += 1;
+                        let token = args.get(index).ok_or("usage: --cursor TOKEN")?;
+                        recall::page::Request::Resume(recall::page::Cursor::parse(token)?)
+                    }
                 });
             }
             other if other.starts_with('-') => return Err(format!("unknown flag {other}")),
@@ -242,9 +251,12 @@ fn cmd_recall(args: &[String]) -> Result<i32, String> {
     }
     let has_literals = !literals.is_empty();
     if page.is_some() && (!has_literals || list || json || do_prune || slice.is_some()) {
-        return Err(
-            "--page and --cursor require --fixed-strings without any other recall mode".into(),
-        );
+        return Err(if matches!(page, Some(recall::page::Request::Session)) {
+            "--page-session requires --fixed-strings without any other recall mode"
+        } else {
+            "--page and --cursor require --fixed-strings without any other recall mode"
+        }
+        .into());
     }
     if (list && (slice.is_some() || has_literals)) || (slice.is_some() && has_literals) {
         return Err(RECALL_SLICE_USAGE.into());
@@ -526,6 +538,8 @@ esuna {version} — filter agent command output
                                  --max-bytes N     limit literal lookup output (default 4000)
                                  --page            start ordered literal recovery
                                  --cursor TOKEN    continue ordered literal recovery
+                                 --page-session    page from one in-memory archive snapshot
+                                                   Enter for the next page, EOF to stop
   esuna query <hash|prefix> <terms...>
                                  search an overflow index
                                  --limit 5 --context 2 --max-bytes 4000
