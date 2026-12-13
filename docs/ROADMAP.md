@@ -19,6 +19,7 @@ The initial research found two Stage 1 defects. Wrapped `cat` could change unsaf
 | 5. Numbered search preview | Local screening complete, opt-in | Matched fixtures scored 10/10 with predictable runs and 0/10 with Esuna's default preview at both simulated display limits. See the [search comparison](../evals/OUTCOMES.md#opt-in-search-run-comparison). |
 | 6. Irregular listings and literal recovery | Local screening complete, opt-in | Sampling surfaced rare changes in irregular numbered listings. A bounded literal archive lookup recovers known keys that cannot be identified from the first listing. See the [search comparison](../evals/OUTCOMES.md#irregular-search-and-literal-recovery). |
 | 7. Multi-file search sampling | Local screening complete, opt-in | Per-file sampling raised exact answers from 20/70 to 55/70 across the independent multi-file probe. See the [multi-file comparison](../evals/OUTCOMES.md#multi-file-search). |
+| 8. Focused literal search | Local screening complete, opt-in | A caller-supplied literal can surface opaque identifiers while preserving broad search context and archive recovery. See the [focused search comparison](../evals/OUTCOMES.md#focused-literal-search). |
 | 7. Multi-file search sampling | Local screening complete, opt-in | Per-file sampling raised exact answers from 20/70 to 55/70 across the independent multi-file probe. See the [multi-file comparison](../evals/OUTCOMES.md#multi-file-search). |
 
 ## Stage 1 — byte fidelity and recovery
@@ -60,6 +61,10 @@ The original sampler handled irregular results in one file. `esuna recall <path>
 ## Stage 7 — multi-file search sampling
 
 The `sample` fallback preserves evidence from supported numbered listings across multiple files. It analyzes contiguous file groups with separate row shapes and one shared display budget. Short files, file endpoints, diagnostics, and exceptional rows remain visible when the complete required set fits. Ambiguous or repeated file groups, and repeated or decreasing line numbers within a file, use the established output path. The feature remains opt-in. The scripted comparison increased exact first-view rows from 20/70 to 55/70 in an independent probe. See [local multi-file results](../evals/OUTCOMES.md#multi-file-search).
+
+## Stage 8 — focused literal search
+
+`esuna --focus <literal> -- rg -n ...` prioritizes every matching numbered payload row while keeping the original search scope. The same option supports `grep`. File endpoints and protected diagnostics remain visible within the shared preview budget. A broad archive pointer preserves the full result. Use `rg -F` or `--then 'grep -F ...'` when only the keyed rows are needed. Unsupported or ambiguous output falls back to the established preview. See [focused search results](../evals/OUTCOMES.md#focused-literal-search).
 
 ## Next checks and rollback
 
