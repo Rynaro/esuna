@@ -312,53 +312,43 @@ fn opencode_command_argument() {
 fn recall_prints_the_archived_bytes() {
     let root = tempfile::tempdir().unwrap();
     let recall = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| {
-        let status = Command::new("git")
-            .args(args)
-            .current_dir(root.path())
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "git {args:?}");
+    let raw = format!(
+        "first archive line\n{}last archive line\n",
+        "repeated archive fixture content\n".repeat(1_500)
+    );
+    std::fs::write(root.path().join("archive.txt"), &raw).unwrap();
+    let isolated = || {
+        let mut cmd = esuna();
+        cmd.current_dir(root.path())
+            .env("HOME", root.path())
+            .env("ESUNA_CONFIG", root.path().join("config.toml"))
+            .env("ESUNA_RECALL_DIR", recall.path())
+            .env("ESUNA_RECALL_MAX_BYTES", "1048576")
+            .env("ESUNA_RECALL_MAX_ENTRY_BYTES", "1048576")
+            .env("ESUNA_NO_PROJECT_FILTERS", "1")
+            .env("ESUNA_HISTORY", "0")
+            .env("ESUNA_COLLAPSE", "0")
+            .env_remove("ESUNA_FILTERS")
+            .env_remove("ESUNA_DISABLED");
+        cmd
     };
-    git(&["init"]);
-    std::fs::write(root.path().join("a.txt"), "hello\n").unwrap();
-    git(&["add", "a.txt"]);
-    git(&["commit", "-m", "init"]);
-    std::fs::write(root.path().join("a.txt"), "hello\nworld\n").unwrap();
-    std::fs::write(root.path().join("b.txt"), "new\n").unwrap();
-    let done = esuna()
-        .args(["git", "status"])
-        .current_dir(root.path())
-        .env("ESUNA_RECALL_DIR", recall.path())
-        .output()
-        .unwrap();
+    let done = isolated().args(["cat", "archive.txt"]).output().unwrap();
+    assert!(done.status.success(), "{:?}", done.stderr);
     let stdout = String::from_utf8_lossy(&done.stdout);
-    assert!(stdout.contains("a.txt"), "{stdout}");
-    let pointer = stdout
+    assert!(stdout.len() < raw.len());
+    let path = stdout
         .lines()
-        .find(|line| line.starts_with("raw: "))
+        .find_map(|line| line.strip_prefix("raw: ")?.rsplit_once(" bytes="))
+        .map(|(path, _)| path)
         .unwrap_or_else(|| panic!("missing recall pointer in {stdout}"));
-    let name = std::path::Path::new(pointer.split_whitespace().nth(1).unwrap())
+    let name = std::path::Path::new(path)
         .file_name()
         .unwrap()
         .to_string_lossy();
     let hash = name.split('.').next().unwrap();
-    let recalled = esuna()
-        .args(["recall", hash])
-        .env("ESUNA_RECALL_DIR", recall.path())
-        .output()
-        .unwrap();
+    let recalled = isolated().args(["recall", hash]).output().unwrap();
     assert_eq!(recalled.status.code(), Some(0));
-    let original = String::from_utf8_lossy(&recalled.stdout);
-    assert!(original.contains("a.txt"), "{original}");
-    assert!(original.contains("(use "), "{original}");
-    assert!(!original.lines().any(|line| line.starts_with("raw: ")));
+    assert_eq!(recalled.stdout, raw.as_bytes());
 }
 
 fn hook(agent: &str, payload: &str) -> serde_json::Value {
