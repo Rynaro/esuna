@@ -108,13 +108,16 @@ The option applies only to direct matching built-in Cargo test execution. Pipeli
 
 ## Optional numbered search preview
 
-Set `ESUNA_SEARCH_RUNS=1` for the predictable-run preview or `ESUNA_SEARCH_RUNS=sample` for irregular numbered listings. Both apply to direct successful `rg -n` or `grep -n` commands handled by Esuna’s built-in search filter with empty stderr. They require a numbered listing beyond the active line budget (200 rows by default). Mode `1` folds runs of at least 12 matches when paths, literal text, and numeric steps stay consistent. Mode `sample` first tries mode `1`. Its fallback requires a single file, increasing line numbers, and at least 90% of rows to share a shape. It preserves endpoints, diagnostics, changes in otherwise stable fields, and marks omitted ranges explicitly. Fields that vary across most rows can still be missed. Its body is capped at 3 KiB and the complete preview with recall pointer at 4 KiB. If the format is unsupported, archive storage fails, or the preview does not fit, Esuna uses the existing output path.
+Set `ESUNA_SEARCH_RUNS=1` for the predictable-run preview or `ESUNA_SEARCH_RUNS=sample` for irregular numbered listings. Both apply to direct successful `rg -n` or `grep -n` commands handled by Esuna’s built-in search filter with empty stderr. They require a numbered listing beyond the active line budget (200 rows by default). Mode `1` folds runs of at least 12 matches when paths, literal text, and numeric steps stay consistent.
+
+Mode `sample` first tries mode `1`. Its fallback profiles each contiguous named file group separately. At least 90% of rows within a profiled group must share a shape before stable fields can be compared. It keeps each file’s first and last rows, complete groups shorter than 12 rows, diagnostics, and detected exceptions. A heterogeneous group stays complete when it fits the shared budget. Sampling needs a short group among larger results or a detected exception. It rejects ambiguous layouts, a repeated file group, repeated or decreasing line numbers within a file, and required rows that exceed the budget. Omitted ranges are marked explicitly. Fields that vary across most rows can still be missed. The body is capped at 3 KiB and the complete preview with recall pointer at 4 KiB. All omitted lines remain in one raw archive. If the format is unsupported, archive storage fails, or the preview does not fit, Esuna uses the existing output path.
 
 Try it on a repetitive listing.
 
 ```sh
 ESUNA_SEARCH_RUNS=1 esuna rg -n pattern src
 ESUNA_SEARCH_RUNS=sample esuna rg -n pattern build.log
+ESUNA_SEARCH_RUNS=sample esuna rg -n pattern logs/*.log
 ```
 
 Both modes skip pipelines, custom filters, failed commands, stderr-producing commands, and unnumbered output. Esuna skips them when nonempty `RIPGREP_CONFIG_PATH` or `GREP_OPTIONS` could change output. Filename-hidden results are supported only when the command searches one explicit file or standard input. Omitted rows remain available in the raw archive. Use `esuna recall <path> --grep 'regular-expression'` for a regex or `esuna recall <path> --fixed-strings 'literal key'` for a known literal. A scoped native search such as `rg -n -F 'literal key' file` may return the exact record more directly.
@@ -141,7 +144,7 @@ Environment variables override settings in user configuration.
 | `ESUNA_JEST_ASSERTIONS=1` | Opt in to complete assertion previews for supported direct built-in Jest failures |
 | `ESUNA_CARGO_LIVE_STDERR=1` | Opt in to live stderr for direct built-in `cargo test` |
 | `ESUNA_SEARCH_RUNS=1` | Opt in to compact predictable runs in supported numbered search output |
-| `ESUNA_SEARCH_RUNS=sample` | Opt in to a bounded sample for supported irregular numbered listings |
+| `ESUNA_SEARCH_RUNS=sample` | Opt in to a bounded sample for supported irregular numbered listings across files |
 | `ESUNA_RECALL_DIR` | Choose the recall archive directory |
 | `ESUNA_RECALL_MAX_BYTES` | Total archive limit, default 256 MiB |
 | `ESUNA_RECALL_MAX_ENTRY_BYTES` | Maximum uncompressed entry, default 32 MiB |

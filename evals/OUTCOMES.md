@@ -62,6 +62,40 @@ A separate sealed, redaction-disabled probe covered four noisy listings across f
 
 Reproduce the paired screen by adding `--search-sample` to the `outcome_local.py` command above, then pass the resulting plan, oracle, and records to `outcome_eval.py` as shown there. The original `--search-runs` screen remains reproducible with the same command and saved task set.
 
+## Multi-file search
+
+`--search-files BASELINE_ESUNA` runs the local search comparison without Jest or Node. It requires Esuna, the baseline binary, and ripgrep. RTK and tokf are optional. Each five-block run below completed 200 attempts using the merged PR #9 binary `92a7f7f` as baseline and candidate `a814425`, with seed `20261212`. Each broad arm receives the same public file list. Only the scoped control receives the known key. A scored row requires the displayed filename, line number, and complete record to match.
+
+| Task | Limit | Sample | #9 sample | Mode 1 | Default | Native | RTK | tokf | Scoped `rg` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Irregular files | 4 KiB | 15/15 | 5/15 | 5/15 | 5/15 | 5/15 | 5/15 | 5/15 | 15/15 |
+| Irregular files | 128 KiB | 15/15 | 5/15 | 5/15 | 5/15 | 15/15 | 5/15 | 15/15 | 15/15 |
+
+The predictable control scored 5/5 for PR #9 and candidate mode `1` at both limits. Candidate default, native, RTK, and tokf scored 0/5 at 4 KiB. In the opaque-ID control, all broad arms scored 0/5 at 4 KiB. At 128 KiB, native and tokf scored 5/5. Scoped `rg` scored 5/5 for both controls at both limits.
+
+At 4 KiB, candidate output was 3,206–3,272 bytes, compared with 8,089–8,561 bytes for PR #9. Median command time was 45.3 ms for sampling, 42.5 ms for PR #9, 31.6 ms for broad native search, and 32.5 ms for scoped search. The sparse-file target appeared in every arm in this task set, so the first-view gain came from layout and per-file changes. Ripgrep file order can vary.
+
+A separate probe was prepared before implementation. Across four large cases and five seeded file orders with single-threaded ripgrep, exact first-view rows increased from 20/70 to 55/70 at 4 KiB. Displayed file appearances increased from 75/95 to 90/95. All 20 candidate archives matched raw synthetic output byte for byte with redaction disabled. One literal lookup for each known missed ID recovered 15/15 targets, compared with 50 lookups for the prior sample. This measures scripted evidence visibility. It does not measure agent outcomes or provider cost.
+
+Reproduce the paired comparisons from the repository root with the pinned PR #9 binary at `/path/to/esuna-92a7f7f`.
+
+```sh
+cargo build --release --locked
+python3 -B evals/outcome_local.py \
+  --esuna target/release/esuna \
+  --search-files /path/to/esuna-92a7f7f \
+  --rtk "$(command -v rtk)" --tokf "$(command -v tokf)" \
+  --blocks 5 --seed 20261212 --host-bytes 4096 \
+  --out /tmp/esuna-files-4096
+python3 -B evals/outcome_eval.py \
+  /tmp/esuna-files-4096/plan.json \
+  /tmp/esuna-files-4096/oracle.json \
+  /tmp/esuna-files-4096/records.json \
+  --output /tmp/esuna-files-4096/report.json
+```
+
+Repeat with `--host-bytes 131072` and a new output directory. The target fixtures and task oracle are synthetic.
+
 ## Importing a real host run
 
 The scorer consumes `plan.json`, `oracle.json`, and `records.json`. The synthetic `dataset(evidence="host")` in `test_outcome_eval.py` demonstrates the schema but is not host evidence. A real plan uses `schema`, `evidence: "host"`, `candidate`, `seed`, `arms`, `runtime` (`host`, `model`, `effort`, `display_limit`), `caches`, `blocks`, `max_retries`, and `tasks`. Each task has `id`, `workflow`, `kind`, and compared `arms`, plus a distinct `fixture_sha256`. `confirmatory` pins `min_tasks`, `min_blocks`, `oracle_sha256`, and `spend_cap_usd_micros`. The minimum design uses 20 distinct tasks and five blocks, but meeting those counts alone does not guarantee a pass. Keep workflows and cache strata separate. The oracle's `answers` maps task IDs to exact answer keys. Jest keys contain `suite`, `test`, `expected`, `received`, and `location`. Search keys contain `path`, `line`, and `text`.
@@ -76,4 +110,4 @@ For eligible host evidence, the lower 95% bound for verified-success difference 
 
 Against a named comparator, `advantage_in_sample` requires the upper 95% cost-per-solve ratio to be at most 0.95 or the upper 95% time-per-solve ratio at most 0.90, with the other ratio at most 1.05. `parity_in_sample` requires upper 95% cost and time ratios at or below 1.05. Both labels require the quality condition above, complete protected checks and telemetry, adequate task and block counts, and spend within the declared cap. These minimum counts alone do not guarantee a pass. Both labels are in-sample results and need independent replication before any broad claim.
 
-This guide summarizes `outcome_local.py`, `outcome_eval.py`, their tests, and the original reports generated 2026-12-12. The irregular-search screen was generated 2026-12-13.
+This guide summarizes `outcome_local.py`, `outcome_eval.py`, their tests, and the local reports generated 2026-12-12 and 2026-12-13.

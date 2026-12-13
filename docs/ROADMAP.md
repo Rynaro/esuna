@@ -18,6 +18,8 @@ The initial research found two Stage 1 defects. Wrapped `cat` could change unsaf
 | 4. Measured expansion | Local screening complete, opt-in | Live stderr for direct built-in Cargo tests passed local latency and output gates. It remains opt-in while broader workflow and host coverage are gathered. |
 | 5. Numbered search preview | Local screening complete, opt-in | Matched fixtures scored 10/10 with predictable runs and 0/10 with Esuna's default preview at both simulated display limits. See the [search comparison](../evals/OUTCOMES.md#opt-in-search-run-comparison). |
 | 6. Irregular listings and literal recovery | Local screening complete, opt-in | Sampling surfaced rare changes in irregular numbered listings. A bounded literal archive lookup recovers known keys that cannot be identified from the first listing. See the [search comparison](../evals/OUTCOMES.md#irregular-search-and-literal-recovery). |
+| 7. Multi-file search sampling | Local screening complete, opt-in | Per-file sampling raised exact answers from 20/70 to 55/70 across the independent multi-file probe. See the [multi-file comparison](../evals/OUTCOMES.md#multi-file-search). |
+| 7. Multi-file search sampling | Local screening complete, opt-in | Per-file sampling raised exact answers from 20/70 to 55/70 across the independent multi-file probe. See the [multi-file comparison](../evals/OUTCOMES.md#multi-file-search). |
 
 ## Stage 1 — byte fidelity and recovery
 
@@ -53,7 +55,11 @@ The opt-in `ESUNA_SEARCH_RUNS=1` preview folds long runs of numbered `rg` or `gr
 
 ## Stage 6 — irregular listings and literal recovery
 
-`ESUNA_SEARCH_RUNS=sample` tries predictable-run folding first, then a bounded sample when one file has increasing line numbers and at least 90% of rows share a shape. `esuna recall <path> --fixed-strings <literal>` scans an archive for a known key within a byte limit, even without an overflow index. Local scripted comparisons improved first-view recovery for the tested noisy listings. Fields that vary on most rows and opaque values without a visible signal can still be missed. These screens do not measure model outcomes. See [CLI reference](REFERENCE.md#optional-numbered-search-preview) and [local results](../evals/OUTCOMES.md#irregular-search-and-literal-recovery).
+The original sampler handled irregular results in one file. `esuna recall <path> --fixed-strings <literal>` scans an archive for a known key within a byte limit, even without an overflow index. Local scripted comparisons improved first-view recovery for the tested noisy listings. Fields that vary on most rows and opaque values without a visible signal can still be missed. These screens do not measure model outcomes. See [CLI reference](REFERENCE.md#optional-numbered-search-preview) and [irregular search results](../evals/OUTCOMES.md#irregular-search-and-literal-recovery).
+
+## Stage 7 — multi-file search sampling
+
+The `sample` fallback preserves evidence from supported numbered listings across multiple files. It analyzes contiguous file groups with separate row shapes and one shared display budget. Short files, file endpoints, diagnostics, and exceptional rows remain visible when the complete required set fits. Ambiguous or repeated file groups, and repeated or decreasing line numbers within a file, use the established output path. The feature remains opt-in. The scripted comparison increased exact first-view rows from 20/70 to 55/70 in an independent probe. See [local multi-file results](../evals/OUTCOMES.md#multi-file-search).
 
 ## Next checks and rollback
 
