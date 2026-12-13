@@ -24,7 +24,7 @@ pub struct RunRecord {
     pub command: String,
     pub shown_hash: Option<String>,
     pub raw_hash: String,
-    pub summary_tail: String,
+    pub summary_tail: Option<String>,
 }
 
 pub fn record(run: &RunRecord) {
@@ -58,6 +58,9 @@ pub fn record(run: &RunRecord) {
             run.shown_hash,
         ],
     );
+    let Some(summary_tail) = &run.summary_tail else {
+        return;
+    };
     let key = crate::collapse::collapse_key(&run.command, ts);
     let _ = conn.execute(
         "INSERT INTO last_run (key, ts, shown_hash, raw_hash, exit, summary_tail)
@@ -74,7 +77,7 @@ pub fn record(run: &RunRecord) {
             run.shown_hash,
             run.raw_hash,
             run.exit_code,
-            run.summary_tail,
+            summary_tail,
         ],
     );
 }
