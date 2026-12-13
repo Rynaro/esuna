@@ -38,6 +38,7 @@ mod pipe;
 mod recall;
 pub mod redact;
 mod rewrite;
+mod search_runs;
 mod strategies;
 mod tokens;
 mod trust;

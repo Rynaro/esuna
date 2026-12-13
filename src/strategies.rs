@@ -6,6 +6,7 @@ use crate::exact_runs;
 use crate::filters::Filter;
 use crate::guard::never_worse;
 use crate::recall;
+use crate::search_runs;
 use crate::tokens::{estimate_token_len, estimate_tokens};
 use std::borrow::Cow;
 use std::path::Path;
@@ -222,7 +223,17 @@ fn shown_body(filter: &Filter, raw: &str, ctx: &Ctx<'_>) -> (String, Fidelity) {
 }
 
 pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Path>) -> Shown {
-    let mut shown = present_filtered(filter, raw, ctx, recall_dir);
+    present_with_search(filter, raw, ctx, recall_dir, None)
+}
+
+pub(crate) fn present_with_search(
+    filter: &Filter,
+    raw: &str,
+    ctx: &Ctx<'_>,
+    recall_dir: Option<&Path>,
+    search_format: Option<search_runs::Filename>,
+) -> Shown {
+    let mut shown = present_filtered(filter, raw, ctx, recall_dir, search_format);
     let summary_tail = crate::collapse::encode_summary(&shown.text);
     if let Some(text) = crate::collapse::replace(filter.repeat_collapse, raw, ctx, &shown.text) {
         shown.text = text;
@@ -231,7 +242,13 @@ pub fn present(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Pa
     shown
 }
 
-fn present_filtered(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Option<&Path>) -> Shown {
+fn present_filtered(
+    filter: &Filter,
+    raw: &str,
+    ctx: &Ctx<'_>,
+    recall_dir: Option<&Path>,
+    search_format: Option<search_runs::Filename>,
+) -> Shown {
     let (body, fidelity) = shown_body(filter, raw, ctx);
     if fidelity == Fidelity::Lossless {
         return pack(body, None, None);
@@ -254,26 +271,54 @@ fn present_filtered(filter: &Filter, raw: &str, ctx: &Ctx<'_>, recall_dir: Optio
     let (Some(dir), Some(limit)) = (recall_dir, limit) else {
         return pack(lossless.into_owned(), None, None);
     };
-    if protect_search && estimate_tokens(&body) > limit {
-        return pack(lossless.into_owned(), None, None);
+    if let Some(format) = search_format.filter(|_| filter.loosen == 0) {
+        if let Some(preview) = budget::effective("grep", filter.budget.as_ref(), filter.loosen)
+            .and_then(|limits| {
+                search_runs::compact(&lossless, &limits, format, body.len().saturating_sub(1))
+            })
+        {
+            if let Some(shown) = archive_preview(
+                preview,
+                raw,
+                filter,
+                ctx,
+                dir,
+                limit.min(estimate_token_len(search_runs::DISPLAY_BYTES)),
+            ) {
+                return shown;
+            }
+        }
     }
-    let Ok(stored) = recall::store_shown(dir, raw, &body, ctx.command, ctx.exit_code, |receipt| {
+    archive_preview(body, raw, filter, ctx, dir, limit)
+        .unwrap_or_else(|| pack(lossless.into_owned(), None, None))
+}
+
+fn archive_preview(
+    body: String,
+    raw: &str,
+    filter: &Filter,
+    ctx: &Ctx<'_>,
+    dir: &Path,
+    limit: usize,
+) -> Option<Shown> {
+    let protect_search = filter.is_builtin_grep();
+    if protect_search && estimate_tokens(&body) > limit {
+        return None;
+    }
+    let stored = recall::store_shown(dir, raw, &body, ctx.command, ctx.exit_code, |receipt| {
         !protect_search || pointer_cost(&body, &recall::pointer(receipt, ctx.exit_code)) <= limit
-    }) else {
-        return pack(lossless.into_owned(), None, None);
-    };
+    })
+    .ok()?;
     if let Some(hash) = recall::archive_hash(&stored.path) {
         let _ = recall::note_origin(dir, &hash, &filter.id);
     }
     let full = recall::pointer(&stored, ctx.exit_code);
-    let Some(pointer) = pointer_that_fits(&body, &full, limit) else {
-        return pack(lossless.into_owned(), None, None);
-    };
+    let pointer = pointer_that_fits(&body, &full, limit)?;
     if ctx.pipe.is_some() {
-        return pack(body, Some(stored.path), Some(pointer));
+        return Some(pack(body, Some(stored.path), Some(pointer)));
     }
     let shown = with_pointer(&body, &pointer);
-    pack(shown, Some(stored.path), None)
+    Some(pack(shown, Some(stored.path), None))
 }
 
 fn search_token_limit(lossless_tokens: usize) -> Option<usize> {

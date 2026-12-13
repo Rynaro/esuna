@@ -53,6 +53,8 @@ This two-file fixture filters from 357 bytes to 92. A fresh checkout has no chan
 
 Try `esuna cargo test`. Built-in filters cover Git, tests, builds, linters, and search. See the [filter guide](docs/FILTERS.md).
 
+For repetitive numbered `rg` results, try `ESUNA_SEARCH_RUNS=1 esuna rg -n pattern src`. See the [search preview guide](docs/REFERENCE.md#optional-numbered-search-preview).
+
 ## Why use it
 
 | Command | What the built-in filter keeps | What it trims |

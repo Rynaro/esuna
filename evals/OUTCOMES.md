@@ -39,6 +39,19 @@ Each workflow used two distinct tasks and five randomized blocks. Every planned 
 
 RTK produced two complete Jest assertion groups before projection at 4 KiB, with none surviving the simulated display limit. tokf omitted test titles and complete frames before projection in these Jest fixtures. Esuna Jest responses were 1,130–1,220 bytes. A scoped native command returned the known-key answer in 48–52 projected bytes. These results show display-size sensitivity for these fixtures. An exact-answer parser can also miss a different output format, so a zero score does not by itself prove the answer was absent. Every comparison was labeled `inconclusive` because the evidence was scripted. No model turns, verified agent solves, or provider costs were measured, and the results do not establish general superiority.
 
+## Opt-in search run comparison
+
+`--search-runs` adds an opt-in search arm against the same Esuna binary with its default behavior. It uses the same fixtures and oracle as the original screen.
+
+| Workflow | Limit | Esuna default | Esuna opt-in | Native | RTK | tokf | Scoped native `rg` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Known-key search | 4 KiB | 0/10 | 10/10 | 0/10 | 0/10 | 0/10 | 10/10, 48–52 B |
+| Known-key search | 128 KiB | 0/10 | 10/10 | 10/10 | 0/10 | 10/10 | 10/10, 48–52 B |
+
+Each row contains two distinct tasks, each repeated five times. All 100 planned commands per limit completed with the expected status. Opt-in output was 3,213–3,230 bytes versus 7,683–7,844 bytes by default. Median local time increased by about 1 ms. Comparisons remain inconclusive for agent performance. No model turns or provider costs were measured.
+
+In six additional noisy-listing fixtures, exact target lines improved from 0/40 to 15/40 in the 4 KiB views. Diagnostic, Unicode, and sparse-file rows appeared. Irregular counters, opaque IDs, and a colon-bearing filename still missed. These exploratory cases informed development and are not independent confirmation.
+
 ## Importing a real host run
 
 The scorer consumes `plan.json`, `oracle.json`, and `records.json`. The synthetic `dataset(evidence="host")` in `test_outcome_eval.py` demonstrates the schema but is not host evidence. A real plan uses `schema`, `evidence: "host"`, `candidate`, `seed`, `arms`, `runtime` (`host`, `model`, `effort`, `display_limit`), `caches`, `blocks`, `max_retries`, and `tasks`. Each task has `id`, `workflow`, `kind`, and compared `arms`, plus a distinct `fixture_sha256`. `confirmatory` pins `min_tasks`, `min_blocks`, `oracle_sha256`, and `spend_cap_usd_micros`. The minimum design uses 20 distinct tasks and five blocks, but meeting those counts alone does not guarantee a pass. Keep workflows and cache strata separate. The oracle's `answers` maps task IDs to exact answer keys. Jest keys contain `suite`, `test`, `expected`, `received`, and `location`. Search keys contain `path`, `line`, and `text`.
