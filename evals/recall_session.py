@@ -199,8 +199,11 @@ def summarize(trials, cap, resident_process=False):
 
 
 def check_history(data_dir, archive_hash, calls):
-    url = (data_dir / "esuna.db").as_uri() + "?mode=ro"
+    # Some SQLite builds need write access to recreate missing WAL sidecars.
+    # Open the existing temporary database and prevent SQL from modifying it.
+    url = (data_dir / "esuna.db").as_uri() + "?mode=rw"
     with closing(sqlite3.connect(url, uri=True)) as db:
+        db.execute("PRAGMA query_only=ON")
         recorded = db.execute("SELECT recall_hash, via FROM recalls").fetchall()
     if recorded != [(archive_hash, "lines")] * len(calls):
         raise ValueError("history did not record each delivered page")

@@ -1,10 +1,12 @@
+from contextlib import closing
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 import unittest
 
-from recall_session import CASES, LIMIT, fixture, identity, resident, summarize, verify
+from recall_session import CASES, LIMIT, check_history, fixture, identity, resident, summarize, verify
 from task_bench import Run, sha256
 
 
@@ -74,6 +76,26 @@ sys.stderr.buffer.write(b'\\n')
         ):
             with self.subTest(final=final), self.assertRaises(ValueError):
                 verify([first, final], row + last, LIMIT)
+
+    def test_history_checks_checkpointed_wal_without_sidecars(self):
+        calls = [Run((b"first\n", CURSOR), 3, 1, ()), Run((b"last", b""), 0, 1, ())]
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            path = root / "esuna.db"
+            with self.assertRaises(sqlite3.OperationalError):
+                check_history(root, "abcd", calls)
+            self.assertFalse(path.exists())
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+                db.execute("CREATE TABLE recalls(recall_hash TEXT, via TEXT)")
+                db.executemany("INSERT INTO recalls VALUES (?, ?)", [("abcd", "lines")] * 2)
+                db.commit()
+                self.assertEqual(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone(), (0, 0, 0))
+            for suffix in ("-wal", "-shm"):
+                path.with_name(path.name + suffix).unlink(missing_ok=True)
+            check_history(root, "abcd", calls)
+            with self.assertRaisesRegex(ValueError, "did not record each delivered page"):
+                check_history(root, "abcd", calls[:-1])
 
 
 if __name__ == "__main__":
