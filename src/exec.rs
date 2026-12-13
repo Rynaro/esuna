@@ -5,6 +5,7 @@ use crate::live_cargo;
 use crate::pipe::parse_shaper;
 use crate::recall::archive_hash;
 use crate::recall_dir;
+use crate::search_runs::FocusMatcher;
 use crate::strategies::{present, present_with_search, Ctx, Shown};
 use crate::tokens::{estimate_token_len, estimate_tokens};
 use std::io::{self, Write};
@@ -15,7 +16,7 @@ pub fn execute(argv: &[&str]) -> i32 {
     execute_with_focus(argv, None)
 }
 
-pub(crate) fn execute_with_focus(argv: &[&str], literal: Option<&str>) -> i32 {
+pub(crate) fn execute_with_focus(argv: &[&str], matcher: Option<&FocusMatcher<'_>>) -> i32 {
     if argv.is_empty() {
         eprintln!("esuna: missing command");
         return 2;
@@ -47,11 +48,11 @@ pub(crate) fn execute_with_focus(argv: &[&str], literal: Option<&str>) -> i32 {
     };
     let dir = recall_dir();
     let mut ctx = Ctx::new(&command, code);
-    ctx.allow_collapse = literal.is_none();
+    ctx.allow_collapse = matcher.is_none();
     let (search_format, focus) = if code == 0 && stderr.is_empty() && filter.is_builtin_grep() {
         (
             crate::search_runs::enabled(argv),
-            literal.and_then(|key| crate::search_runs::focus(argv, key)),
+            matcher.and_then(|matcher| crate::search_runs::focus(argv, matcher)),
         )
     } else {
         (None, None)

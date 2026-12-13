@@ -1,6 +1,7 @@
 //! Opt-in previews for regular runs and distinct search matches.
 
 use crate::budget::{self, Budget};
+use aho_corasick::{AhoCorasick, BuildError};
 use std::num::NonZeroU64;
 
 mod sample;
@@ -23,16 +24,37 @@ pub(crate) struct Preview {
     sample: bool,
 }
 
+pub(crate) enum FocusMatcher<'a> {
+    Single(&'a str),
+    Multiple(AhoCorasick),
+}
+
+impl<'a> FocusMatcher<'a> {
+    pub(crate) fn new(literals: &[&'a str]) -> Result<Self, BuildError> {
+        match literals {
+            [single] => Ok(Self::Single(single)),
+            _ => AhoCorasick::new(literals).map(Self::Multiple),
+        }
+    }
+
+    fn matches(&self, payload: &str) -> bool {
+        match self {
+            Self::Single(literal) => payload.contains(literal),
+            Self::Multiple(matcher) => matcher.is_match(payload),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Focus<'a> {
     filename: Filename,
-    literal: &'a str,
+    matcher: &'a FocusMatcher<'a>,
 }
 
-pub(crate) fn focus<'a>(argv: &[&str], literal: &'a str) -> Option<Focus<'a>> {
+pub(crate) fn focus<'a>(argv: &[&str], matcher: &'a FocusMatcher<'_>) -> Option<Focus<'a>> {
     Some(Focus {
         filename: supported_format(argv)?,
-        literal,
+        matcher,
     })
 }
 
@@ -133,7 +155,7 @@ pub(crate) fn focused_preview(
         limits,
         focus.filename,
         preview_limit,
-        Some(focus.literal),
+        Some(focus.matcher),
     )
 }
 
