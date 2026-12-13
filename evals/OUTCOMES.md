@@ -1,0 +1,56 @@
+# Offline task outcome evaluation
+
+This evaluator checks whether a command's first displayed response contains the evidence needed to answer a task. It grades exact answers, counts failed attempts and retries in per-solve measures, and keeps workflows and cache states separate. It makes no model calls.
+
+## Reproduce the local screen
+
+Build the merged Esuna version and provide the pinned local Jest executable. The RTK and tokf flags are optional. The output directory must not already exist.
+
+```sh
+cargo build --release --locked
+JEST_BIN=$(command -v jest)
+python3 -B evals/outcome_local.py \
+  --esuna target/release/esuna \
+  --jest-bin "$JEST_BIN" \
+  --blocks 5 --seed 20261212 --host-bytes 4096 \
+  --out /tmp/esuna-outcome-4096
+python3 -B evals/outcome_eval.py \
+  /tmp/esuna-outcome-4096/plan.json \
+  /tmp/esuna-outcome-4096/oracle.json \
+  /tmp/esuna-outcome-4096/records.json \
+  --output /tmp/esuna-outcome-4096/report.json
+python3 -B -m unittest discover -s evals
+```
+
+Repeat with `--host-bytes 131072` and a new output path to compare display limits. The run needs Python 3.9 or newer, Cargo, Node/Jest, ripgrep, and any selected peers. To reproduce every peer arm, add `--rtk "$(command -v rtk)" --tokf "$(command -v tokf)"` with the pinned executables. The Esuna Jest arm enabled the opt-in `ESUNA_JEST_ASSERTIONS=1` setting. The generated `observations.json` records versions, binary hashes, byte counts, and output hashes. It does not store raw stdout or stderr. The recorded screen used Esuna 0.1.0 (SHA-256 `04ebac22f487d1138edf425774508a6a2eca7d1b2f65f3a1660f49216298ef1d`), Node 24.9.0, Jest package 30.2.0 (CLI 30.1.3), ripgrep 16.0.0, RTK 1.3.0, and tokf 0.2.55. The Jest executable hash covers its launcher only.
+
+The runner writes fixture inputs, plan, oracle, and command records. `outcome_eval.py` scores those files and writes `report.json`. The scorer exits 0 when scoring completes, including an inconclusive result, 1 when required attempts are missing, and 2 when an input or integrity check fails.
+
+## Local screening result
+
+Each workflow used two distinct tasks and five randomized blocks. Every planned command attempt returned its expected exit status, 90 of 90 per display limit. These are scripted first-response fixtures, not agent runs.
+
+| Workflow | Display limit | Native | Esuna | RTK | tokf | Scoped native `rg` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Jest diagnosis | 4 KiB | 0/10 | 10/10 | 0/10 | 0/10 | — |
+| Jest diagnosis | 128 KiB | 10/10 | 10/10 | 10/10 | 0/10 | — |
+| Known-key search | 4 KiB | 0/10 | 0/10 | 0/10 | 0/10 | 10/10, 48–52 projected bytes |
+| Known-key search | 128 KiB | 10/10 | 0/10 | 0/10 | 10/10 | 10/10, 48–52 projected bytes |
+
+RTK produced two complete Jest assertion groups before projection at 4 KiB, with none surviving the simulated display limit. tokf omitted test titles and complete frames before projection in these Jest fixtures. Esuna Jest responses were 1,130–1,220 bytes. A scoped native command returned the known-key answer in 48–52 projected bytes. These results show display-size sensitivity for these fixtures. An exact-answer parser can also miss a different output format, so a zero score does not by itself prove the answer was absent. Every comparison was labeled `inconclusive` because the evidence was scripted. No model turns, verified agent solves, or provider costs were measured, and the results do not establish general superiority.
+
+## Importing a real host run
+
+The scorer consumes `plan.json`, `oracle.json`, and `records.json`. The synthetic `dataset(evidence="host")` in `test_outcome_eval.py` demonstrates the schema but is not host evidence. A real plan uses `schema`, `evidence: "host"`, `candidate`, `seed`, `arms`, `runtime` (`host`, `model`, `effort`, `display_limit`), `caches`, `blocks`, `max_retries`, and `tasks`. Each task has `id`, `workflow`, `kind`, and compared `arms`, plus a distinct `fixture_sha256`. `confirmatory` pins `min_tasks`, `min_blocks`, `oracle_sha256`, and `spend_cap_usd_micros`. The minimum design uses 20 distinct tasks and five blocks, but meeting those counts alone does not guarantee a pass. Keep workflows and cache strata separate. The oracle's `answers` maps task IDs to exact answer keys. Jest keys contain `suite`, `test`, `expected`, `received`, and `location`. Search keys contain `path`, `line`, and `text`.
+
+The records file binds `plan_sha256` and `oracle_sha256` to the exact input bytes and contains a `records` array. Each slot names `task`, `cache`, `block`, `arm`, and `order`. Derive `order` from `arm_order(plan, task, cache, block)`. Its `attempts` array records `status`, `answer`, `elapsed_ms`, `tool_calls`, `model_turns`, and `cost_usd_micros` in microdollars. Host attempts also include a distinct `source_sha256` and `usage` with `uncached_input`, `cache_read`, `cache_write`, and `output`. A real host run supplies `protected_checks` with `passed` and a digest for the independently verified checks. Include failed, timed-out, aborted, and retried attempts.
+
+The evaluator hashes the exact plan and oracle bytes and checks that records bind to them. Fixture and attempt source digests must be distinct. These checks bind the submitted files together, but do not prove that they came from a real host run. Independently verify the task selection, original host artifacts, model-visible output, accounting, protected checks, and hashes before treating imported results as evidence.
+
+Unknown cost or usage remains unknown. Per-solve cost and elapsed time sum all attempts, including failures and retries, then divide by verified solves. A metric is undefined when no task is solved. The spend cap is reported from imported telemetry. It does not enforce spending during a run.
+
+For eligible host evidence, the lower 95% bound for verified-success difference must exceed -5 percentage points. Repeated blocks stay grouped by task in exploratory bootstrap intervals, and the quality bound also uses a conservative adverse-task bound.
+
+Against a named comparator, `advantage_in_sample` requires the upper 95% cost-per-solve ratio to be at most 0.95 or the upper 95% time-per-solve ratio at most 0.90, with the other ratio at most 1.05. `parity_in_sample` requires upper 95% cost and time ratios at or below 1.05. Both labels require the quality condition above, complete protected checks and telemetry, adequate task and block counts, and spend within the declared cap. These minimum counts alone do not guarantee a pass. Both labels are in-sample results and need independent replication before any broad claim.
+
+This guide summarizes `outcome_local.py`, `outcome_eval.py`, their tests, and the final 4 KiB and 128 KiB reports generated 2026-12-12.
