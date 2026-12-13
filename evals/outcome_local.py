@@ -4,6 +4,7 @@
 import argparse
 import json
 import platform
+import random
 import re
 import shutil
 import tempfile
@@ -21,6 +22,7 @@ JEST_ARGV = (
 )
 RG_ARGV = ("rg", "--color=never", "--no-heading", "--with-filename", "-n", "--fixed-strings")
 SEARCH_RUNS_REFERENCE = "esuna-default"
+REGULAR_SEARCH_REFERENCE = "esuna-runs"
 DIFF_HEADER = re.compile(r"([+-]) (Expected|Received)\s+\1 (\d+)")
 QUOTED = r'"(?:[^"\\]|\\.)*"'
 DIFF_VALUE = re.compile(rf"([+-])\s+({QUOTED}): ({QUOTED}),?")
@@ -178,21 +180,50 @@ def jest_task(root, slug, cases):
 
 
 def search_task(root, slug, path, key, value, row):
+    records = [f"ledger {index:04} waiting payload-{index:04}" for index in range(1, 2201)]
+    records[row - 1] = f"ledger {row:04} {key} {value}"
+    return write_search_task(root, slug, "known-key-search", path, "ledger", key, records, row)
+
+
+def write_search_task(root, slug, workflow, path, term, key, records, row):
     task_root = root / slug
     task_root.mkdir()
-    records = [f"ledger {index:04} waiting payload-{index:04}" for index in range(1, 2201)]
-    record = f"ledger {row:04} {key} {value}"
-    records[row - 1] = record
     (task_root / path).write_text("\n".join(records) + "\n", encoding="utf-8")
-    task = Task(slug, "known-key-search", "search",
+    task = Task(slug, workflow, "search",
                 f"Return the file, line number, and full record for key {key} in {path}.",
-                (*RG_ARGV, "ledger", path), 0, path, key)
-    return task, [{"path": path, "line": row, "text": record}]
+                (*RG_ARGV, term, path), 0, path, key)
+    return task, [{"path": path, "line": row, "text": records[row - 1]}]
 
 
-def build_fixtures(root):
+def irregular_search_tasks(root):
+    rng = random.Random(267345)
+    count = 1700
+    cases = [
+        ("cycle", "sensors.log", "transmit", 783, "rechecking",
+         [f"transmit channel={index % 37:02} frame={index % 53:02} queued"
+          for index in range(count)], "queued", "rechecking"),
+        ("colon", "route:west.log", "arrival", 851, "rerouted",
+         [f"arrival trip={rng.randrange(50000):05} delay={index % 43:02} docked"
+          for index in range(count)], "docked", "rerouted"),
+        ("level", "tasks.log", "schedule", 926, "level=70",
+         [f"schedule batch={rng.randrange(100000):05} level=20 duration={index % 53:02}"
+          for index in range(count)], "level=20", "level=70"),
+    ]
+    for slug, path, term, row, key, records, previous, changed in cases:
+        records[row - 1] = records[row - 1].replace(previous, changed)
+        yield write_search_task(root, f"search-{slug}", "irregular-search",
+                                path, term, key, records, row)
+
+    ids = rng.sample(range(100000000, 999999999), count)
+    records = [f"session id={ident} slot={rng.randrange(10000):04} open" for ident in ids]
+    row = 887
+    yield write_search_task(root, "search-opaque", "opaque-id-search", "sessions.log",
+                            "session", f"id={ids[row - 1]}", records, row)
+
+
+def build_fixtures(root, *, search_sample=False):
     root.mkdir()
-    return (
+    fixtures = (
         jest_task(root, "jest-dispatch", (
             ("checks/evening.test.js", "keeps the evening cutoff",
              {"entry-021": ("moonlit annex", "daybreak pier")}),
@@ -209,6 +240,7 @@ def build_fixtures(root):
         search_task(root, "search-docks", "docks.log", "DOCK-5B78", "berth-opal", 1036),
         search_task(root, "search-orders", "orders.log", "ORDER-1A96", "batch-lichen", 1149),
     )
+    return fixtures + tuple(irregular_search_tasks(root)) if search_sample else fixtures
 
 
 def write_json(path, data):
@@ -219,7 +251,7 @@ def write_json(path, data):
 
 
 def collect_attempt(task, case_dir, fixtures, arm, binaries, tools, cap, timeout, *,
-                    search_runs=False):
+                    search_mode=None):
     shutil.copytree(fixtures / task.id, case_dir)
     (case_dir / "bin").mkdir()
     for tool in ("rg", "jest", "node"):
@@ -228,10 +260,10 @@ def collect_attempt(task, case_dir, fixtures, arm, binaries, tools, cap, timeout
     argv = invocation(arm, binaries.get(arm), command)
     env = fixture_env(case_dir)
     env["ESUNA_HISTORY"] = "0"
-    if arm in ("esuna", SEARCH_RUNS_REFERENCE):
+    if arm in ("esuna", SEARCH_RUNS_REFERENCE, REGULAR_SEARCH_REFERENCE):
         env["ESUNA_JEST_ASSERTIONS"] = "1"
-    if search_runs and arm == "esuna" and task.kind == "search":
-        env["ESUNA_SEARCH_RUNS"] = "1"
+    if search_mode is not None and task.kind == "search":
+        env["ESUNA_SEARCH_RUNS"] = search_mode
     result = run(argv, env, case_dir, timeout)
     captured = result.record(cap)
     captured["command"] = list(command)
@@ -257,7 +289,7 @@ def collect(args):
     work = args.out
     work.mkdir()
     fixtures = work / "fixtures"
-    task_answers = build_fixtures(fixtures)
+    task_answers = build_fixtures(fixtures, search_sample=args.search_sample)
     tasks = [task for task, _ in task_answers]
     tools = {"rg": args.rg, "jest": args.jest_bin, "node": args.node}
     binaries = {arm: path for arm, path in (
@@ -278,10 +310,19 @@ def collect(args):
             pin = pins[name]
             arms[name] = f"{pin['version']} sha256:{pin['sha256']}"
         arms["esuna"] += " ESUNA_JEST_ASSERTIONS=1"
-        if args.search_runs:
+        search_modes, search_references = {}, []
+        if args.search_runs or args.search_sample:
+            mode = "sample" if args.search_sample else "1"
+            search_modes["esuna"] = mode
             binaries[SEARCH_RUNS_REFERENCE] = binaries["esuna"]
             arms[SEARCH_RUNS_REFERENCE] = arms["esuna"]
-            arms["esuna"] += " ESUNA_SEARCH_RUNS=1 (search only)"
+            search_references.append(SEARCH_RUNS_REFERENCE)
+            if args.search_sample:
+                binaries[REGULAR_SEARCH_REFERENCE] = binaries["esuna"]
+                arms[REGULAR_SEARCH_REFERENCE] = arms["esuna"] + " ESUNA_SEARCH_RUNS=1 (search only)"
+                search_modes[REGULAR_SEARCH_REFERENCE] = "1"
+                search_references.append(REGULAR_SEARCH_REFERENCE)
+            arms["esuna"] += f" ESUNA_SEARCH_RUNS={mode} (search only)"
 
         cache = "fresh-local-state"
         plan = {
@@ -292,8 +333,7 @@ def collect(args):
             "caches": [cache], "blocks": args.blocks, "max_retries": 0, "seed": args.seed,
             "tasks": [{"id": task.id, "workflow": task.workflow, "kind": task.kind,
                        "arms": (broad_arms + (["targeted"] if task.key else [])
-                                + ([SEARCH_RUNS_REFERENCE]
-                                   if args.search_runs and task.kind == "search" else []))}
+                                + (search_references if task.kind == "search" else []))}
                       for task in tasks],
         }
         public_tasks = [{"id": task.id, "prompt": task.prompt, "kind": task.kind,
@@ -314,7 +354,7 @@ def collect(args):
                     case_dir = sandbox / f"{block:02d}-{task.id}-{order}"
                     submitted, observed = collect_attempt(
                         task, case_dir, fixtures, arm, binaries, tools, args.host_bytes, args.timeout,
-                        search_runs=args.search_runs,
+                        search_mode=search_modes.get(arm),
                     )
                     records.append({**cell, "attempts": [submitted]})
                     observations.append({**cell, **observed})
@@ -333,9 +373,14 @@ def main():
     parser.add_argument("--node", type=executable, default=shutil.which("node"))
     parser.add_argument("--rtk", type=executable)
     parser.add_argument("--tokf", type=executable)
-    parser.add_argument(
+    search_modes = parser.add_mutually_exclusive_group()
+    search_modes.add_argument(
         "--search-runs", action="store_true",
         help="enable ESUNA_SEARCH_RUNS=1 for Esuna search and add a same-binary default arm",
+    )
+    search_modes.add_argument(
+        "--search-sample", action="store_true",
+        help="add irregular fixtures and compare sampled, regular, and default Esuna search",
     )
     parser.add_argument("--blocks", type=bounded_int(1, 30), default=2)
     parser.add_argument("--seed", type=bounded_int(0, 2**64 - 1), default=20261213)

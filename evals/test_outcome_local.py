@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -120,7 +122,7 @@ class SearchRunsComparison(unittest.TestCase):
 
         def capture(root, search_runs):
             args = SimpleNamespace(out=root, blocks=1, seed=42, host_bytes=4096, timeout=15,
-                                   search_runs=search_runs, **tools)
+                                   search_runs=search_runs, search_sample=False, **tools)
             with (patch("outcome_local.launcher"),
                   patch("outcome_local.metadata", return_value=pin),
                   patch("outcome_local.run", side_effect=execute) as run,
@@ -169,6 +171,85 @@ class SearchRunsComparison(unittest.TestCase):
         self.assertEqual(comparison["workflow"], "known-key-search")
         self.assertEqual(comparison["points"]["success_delta"], 1.0)
         self.assertEqual(comparison["decision"], "inconclusive")
+
+
+class SearchSampleComparison(unittest.TestCase):
+    def test_sample_adds_same_binary_controls_and_keeps_keys_out_of_broad_search(self):
+        pin = dict(version="pinned version", sha256="a" * 64)
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "sample"
+            args = SimpleNamespace(out=out, blocks=1, seed=42, host_bytes=4096, timeout=15,
+                                   search_runs=False, search_sample=True, esuna="/pin/esuna",
+                                   rtk="/pin/rtk", tokf="/pin/tokf", rg="/pin/rg", node="/pin/node",
+                                   jest_bin="/pin/jest")
+            with (patch.dict(os.environ, {"ESUNA_SEARCH_RUNS": "untrusted"}),
+                  patch("outcome_local.launcher"),
+                  patch("outcome_local.metadata", return_value=pin),
+                  patch("outcome_local.run", return_value=Run((b"", b""), 0, 1, ())) as run,
+                  patch("builtins.print")):
+                collect(args)
+            plan, _ = load_json(out / "plan.json")
+            tasks, _ = load_json(out / "tasks.json")
+            oracle, _ = load_json(out / "oracle.json")
+            observations, _ = load_json(out / "observations.json")
+            historical = build_fixtures(Path(directory) / "historical")
+
+            self.assertEqual(len(tasks), 8)
+            workflows = {task["id"]: task["workflow"] for task in plan["tasks"]}
+            self.assertEqual([workflows[item["id"]] for item in tasks[4:]],
+                             ["irregular-search"] * 3 + ["opaque-id-search"])
+            self.assertEqual(set(workflows.values()),
+                             {"jest-diagnosis", "known-key-search", "irregular-search",
+                              "opaque-id-search"})
+            for task, answer in historical:
+                self.assertEqual(workflows[task.id], task.workflow)
+                self.assertEqual(oracle["answers"][task.id], answer)
+            keys = {}
+            for item in tasks:
+                if item["kind"] != "search":
+                    continue
+                key = item["scoped_native_control"][-2]
+                keys[item["id"]] = key
+                group, = oracle["answers"][item["id"]]
+                source = out / item["fixture"] / group["path"]
+                lines = source.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(sum(key in line.split() for line in lines), 1)
+                self.assertEqual(lines[group["line"] - 1], group["text"])
+                visible = f"{group['path']}:{group['line']}:{group['text']}\n".encode()
+                self.assertEqual(search_answer((visible, b""), group["path"], key), [group])
+
+        pin_prefix = plan["arms"]["esuna-default"]
+        self.assertEqual(plan["arms"]["esuna"], pin_prefix + " ESUNA_SEARCH_RUNS=sample (search only)")
+        self.assertEqual(plan["arms"]["esuna-runs"], pin_prefix + " ESUNA_SEARCH_RUNS=1 (search only)")
+        seen = {}
+        for slot, recorded in zip(observations["attempts"], run.call_args_list):
+            task, arm = slot["task"], slot["arm"]
+            argv, env, _, _ = recorded.args
+            mode = {"esuna": "sample", "esuna-runs": "1"}.get(arm) if task in keys else None
+            self.assertEqual(env.get("ESUNA_SEARCH_RUNS"), mode)
+            seen[task, arm] = argv
+            if task in keys and arm != "targeted":
+                self.assertTrue(all(keys[task] not in arg for arg in argv), argv)
+        for task in keys:
+            self.assertEqual(seen[task, "esuna"], seen[task, "esuna-runs"])
+            self.assertEqual(seen[task, "esuna"], seen[task, "esuna-default"])
+            self.assertIn(keys[task], seen[task, "targeted"])
+        for task in (item for item in plan["tasks"] if item["kind"] == "jest"):
+            self.assertNotIn("esuna-runs", task["arms"])
+            self.assertNotIn("esuna-default", task["arms"])
+
+    def test_search_modes_are_mutually_exclusive(self):
+        runner = Path(__file__).with_name("outcome_local.py")
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "out"
+            result = subprocess.run(
+                [sys.executable, "-B", str(runner), "--esuna", sys.executable,
+                 "--jest-bin", sys.executable, "--out", str(out), "--search-runs",
+                 "--search-sample"], capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("not allowed with argument", result.stderr)
+            self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":
