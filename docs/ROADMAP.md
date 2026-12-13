@@ -21,6 +21,7 @@ The initial research found two Stage 1 defects. Wrapped `cat` could change unsaf
 | 7. Multi-file search sampling | Local screening complete, opt-in | Per-file sampling raised exact answers from 20/70 to 55/70 across the independent multi-file probe. See the [multi-file comparison](../evals/OUTCOMES.md#multi-file-search). |
 | 8. Focused literal search | Local screening complete, opt-in | A caller-supplied literal can surface opaque identifiers while preserving broad search context and archive recovery. See the [focused search comparison](../evals/OUTCOMES.md#focused-literal-search). |
 | 9. Multi-target search | Local screening complete, opt-in | Repeated `--focus` flags retrieve several caller-supplied literals in one broad search. See the [multi-target comparison](../evals/OUTCOMES.md#multi-target-search). |
+| 10. Multi-target archive lookup | Local screening complete | Repeated `recall --fixed-strings` flags recover several known literals from one stored archive. See the [archive lookup comparison](../evals/OUTCOMES.md#multi-target-archive-lookup). |
 
 ## Stage 1 — byte fidelity and recovery
 
@@ -70,6 +71,10 @@ The `sample` fallback preserves evidence from supported numbered listings across
 
 Repeated `--focus` flags let callers supply several known literals while Esuna runs one original numbered search. A row is selected when its payload contains any literal. Overlapping matches display once, and the archive retains the original broad result. In four synthetic tasks at both display limits, the batched and repeated single-literal variants each returned the exact rows in 20/20 attempts. Batching used 20 commands per limit, while repeated single-literal calls used 50. The independent three-literal probe also cut searches from 60 to 20 across 20 cases. These scripted checks do not measure model outcomes or provider cost. See [multi-target results](../evals/OUTCOMES.md#multi-target-search).
 
+## Stage 10 — multi-target archive lookup
+
+Repeated `--fixed-strings` flags select a union of known literals from one stored archive under one shared output cap. For crowded results, lookup gives each new literal a first whole matching line when it fits alongside earlier representatives. A later hit for a new literal can replace extra hits for a literal already shown. Selection is best-effort and preserves archive order. The 4,000-byte local screen recovered 85/85 present literal instances in 35 batched calls, compared with the same coverage in 105 repeated lookups. A one-pass regex or `rg` display showed 75/85 because rare keys in the middle fell outside the simulated head/tail view. These scripted results do not measure provider outcomes or cost. See [archive lookup results](../evals/OUTCOMES.md#multi-target-archive-lookup).
+
 ## Next checks and rollback
 
 - Measure supported hosts’ actual visible output and concurrent draining of stdout and stderr.
@@ -104,4 +109,4 @@ Roll back a filter or integration for a command family if it loses required evid
 
 ## Provenance
 
-This roadmap summarizes the source research, commits 6cb5c4f, 04b587f, 087e74c, and 74ac226, the local task screens, and warm local Cargo tests. See the [benchmark report](../evals/LOCAL_BENCHMARK.md) and [outcome evaluations](../evals/OUTCOMES.md) for pinned measurements and reproduction steps. The reported pilots ran on the listed commits. The Jest regressions found during review were fixed and rechecked on real output. No provider usage was collected.
+This roadmap summarizes the source research, commits 6cb5c4f, 04b587f, 087e74c, 74ac226, and d030034, the local task screens, and warm local Cargo tests. See the [benchmark report](../evals/LOCAL_BENCHMARK.md) and [outcome evaluations](../evals/OUTCOMES.md) for pinned measurements and reproduction steps. The reported pilots ran on the listed commits. The Jest regressions found during review were fixed and rechecked on real output. No provider usage was collected.
