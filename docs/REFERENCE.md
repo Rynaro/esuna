@@ -10,7 +10,7 @@ This page covers details for people configuring Esuna, reviewing its data handli
 | `esuna --focus LITERAL [--focus LITERAL ...] -- rg -n [args...]` | Prioritize numbered payload rows containing any known literal while preserving the original search. Also supports `grep` |
 | `esuna rewrite -- <command>` | Print a rewritten command for a host to execute |
 | `esuna --then '<shaper>' [--] <tool> [args...]` | Run a tool, then apply `head`, `tail`, or `grep` to stdout. The shaper still runs when output filtering is disabled or unsafe |
-| `esuna recall <hash\|prefix\|path>` | Read archived output. Supports `--list [--json]`, `--prune`, `--lines A:B`, `--head N`, `--tail N`, `--grep RE`, and bounded, repeatable `--fixed-strings LITERAL` |
+| `esuna recall <hash\|prefix\|path>` | Read archived output. Supports `--list [--json]`, `--prune`, `--lines A:B`, `--head N`, `--tail N`, `--grep RE`, and bounded, repeatable `--fixed-strings LITERAL` with opt-in `--page` pagination |
 | `esuna query <hash\|prefix> <terms...>` | Search an available overflow index. Supports `--limit`, `--context`, `--max-bytes`, `--regex`, `--fts`, and `--json` |
 | `esuna trust [--path dir] [--yes]` | Approve project-local filters |
 | `esuna trust --status [--json]` | Check whether project-local filters are trusted |
@@ -56,10 +56,10 @@ This prints `env FOO=1 esuna cargo test`.
 
 | Code | Meaning |
 |---|---|
-| **0** | Help or version, successful hook, passing `filters test`, an `eval` result that is ok, not recorded, or inconclusive, or successful `recall --fixed-strings` |
+| **0** | Help or version, successful hook, passing `filters test`, an `eval` result that is ok, not recorded, or inconclusive, or completed literal recall |
 | **1** | `rewrite` left the command untouched, a capped query could not fit a matching result, filter tests failed, evaluation found a fidelity violation, dispatch error, project filter is untrusted, or literal recall found no hit (silently) or rejected invalid input (with a diagnostic) |
 | **2** | Required command is missing, the `--then` shaper is unsupported, or evaluation found a configured regression |
-| **3** | `rewrite` produced a rewritten command, or literal recall omitted a matching line because it exceeded the byte cap |
+| **3** | `rewrite` produced a rewritten command, literal recall omitted a matching line because it exceeded the byte cap, or a paginated recall page has a continuation cursor |
 | **127** | Child process could not be spawned |
 | **Tool status** | Successful execute or passthrough returns the child tool's exit status |
 | **128 + signal** | Unix signal exit |
@@ -95,6 +95,18 @@ esuna recall 3041fb06 --fixed-strings 'request.id=7821' --fixed-strings 'request
 The `runs` table stores command class, filter id, exit status, elapsed time, byte and token estimates, lossy status, recall hash, a working-directory hash, optional session id, and a hash of shown text. It does not store command arguments, paths, or output in those rows. `last_run` stores a short output tail and hashes of session, project, command, and raw output. SQLite can also hold indexed chunks from redacted archives. `ESUNA_HISTORY=0` disables the database. `ESUNA_DATA_DIR` selects the data directory, which defaults to `~/.local/share/esuna`. The database file is `esuna.db`. A corrupt or unreadable database does not change the command's exit status, though indexing is skipped.
 
 `esuna hook` and `esuna rewrite` do not open the database.
+
+### Ordered literal recall pages
+
+Add `--page` to the first request. On each continuation, replace `--page` with `--cursor TOKEN` from stderr and keep the same archive and literal set. Pages return complete matching physical rows in archive order, preserving duplicate-valued lines and original line endings. Esuna rereads and validates the archive on every page. A changed decoded archive or literal set makes the cursor stale. The cursor line, including `--cursor` and its newline, is 38 bytes normally or 44 bytes for decoded archives of at least 4 GiB. History records each page that delivers rows when history is enabled.
+
+```sh
+esuna recall 3041fb06 --fixed-strings 'request.id=7821' --fixed-strings 'request.id=9934' --page
+# Continue with the --cursor TOKEN pair printed on stderr
+esuna recall 3041fb06 --fixed-strings 'request.id=7821' --fixed-strings 'request.id=9934' --cursor TOKEN
+```
+
+Exit 3 with a cursor means more rows remain. Exit 0 means the archive is exhausted. If the next row and cursor cannot fit, Esuna prints no rows and provides a sufficient `--max-bytes N` hint only when it fits. Retry the same page with that larger cap. The cap covers stdout and stderr together. Exit 1 with no output means no matches. See the [local page comparison](../evals/OUTCOMES.md#paginated-archive-recovery).
 
 ## Optional Jest assertion preview
 

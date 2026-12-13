@@ -75,6 +75,10 @@ Repeated `--focus` flags let callers supply several known literals while Esuna r
 
 Repeated `--fixed-strings` flags select a union of known literals from one stored archive under one shared output cap. For crowded results, lookup gives each new literal a first whole matching line when it fits alongside earlier representatives. A later hit for a new literal can replace extra hits for a literal already shown. Selection is best-effort and preserves archive order. The 4,000-byte local screen recovered 85/85 present literal instances in 35 batched calls, compared with the same coverage in 105 repeated lookups. A one-pass regex or `rg` display showed 75/85 because rare keys in the middle fell outside the simulated head/tail view. These scripted results do not measure provider outcomes or cost. See [archive lookup results](../evals/OUTCOMES.md#multi-target-archive-lookup).
 
+## Stage 11 — paginated archive recovery
+
+Opt-in `--page` starts an ordered literal lookup that returns complete matching physical rows with a continuation cursor. Repeat the same archive and literal set with `--cursor TOKEN` to continue. Each page rereads and validates the archive, and stale content or literals are rejected. If a page cannot fit its next row and cursor, Esuna gives a larger `--max-bytes N` retry hint when space permits. Local synthetic comparisons recovered all rows in 35/35 cases at a 4,000-byte cap in 70 calls. At 256 bytes, paging used 836 calls and remained exact. These local screens do not measure model outcomes or provider cost. See [paginated archive recovery](../evals/OUTCOMES.md#paginated-archive-recovery) and [CLI reference](REFERENCE.md#ordered-literal-recall-pages).
+
 ## Next checks and rollback
 
 - Measure supported hosts’ actual visible output and concurrent draining of stdout and stderr.

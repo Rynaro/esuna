@@ -188,6 +188,31 @@ python3 -B evals/recall_bench.py \
 
 The local reports measure command output and simulated host display only. This screening used no live model calls and recorded no provider costs.
 
+## Paginated archive recovery
+
+Runtime `7722468` and PR #13 baseline `17d0922` ran on seven synthetic archives with five seeded layouts each. The 35 cases included five with no matches and 1,675 matched physical rows totaling 178,864 bytes. The comparison used a 4,000-byte per-command cap. Complete means exact ordered bytes.
+
+| Method | Complete trials | Matched rows | Commands |
+| --- | ---: | ---: | ---: |
+| PR #13 batched fixed strings | 25/35 | 425 | 35 |
+| Escaped `--grep`, head/tail projection | 25/35 | 415 | 35 |
+| `--grep` with `sed -n` windows | 35/35 | 1,675 | 75 |
+| Paginated literal recall | 35/35 | 1,675 | 70 |
+
+The window control selected 36 lines per command from the declared 109-byte maximum fixture row width. This bound is `floor(4,000 / 109)`. It used 150 tool processes, excluding the shell launcher. Pagination added 1,330 cursor bytes. At a 256-byte cap, paging completed exactly in 836 calls. Two-row grep windows completed exactly in 860 calls. At 131,072 bytes, each method completed exactly in 35 calls.
+
+These local synthetic comparisons used Bash and `sed` for the window control. No live models were called and no provider costs were recorded. Reproduce with Esuna built as the candidate and PR #13 binary as baseline. `bash` and `sed` must be on `PATH`.
+
+```sh
+cargo build --release --locked
+python3 -B evals/recall_pages.py \
+  --baseline /path/to/esuna-17d0922 \
+  --candidate target/release/esuna \
+  --host-bytes 4000 --trials 5
+```
+
+The command writes a JSON report to stdout.
+
 ## Importing a real host run
 
 The scorer consumes `plan.json`, `oracle.json`, and `records.json`. The synthetic `dataset(evidence="host")` in `test_outcome_eval.py` demonstrates the schema but is not host evidence. A real plan uses `schema`, `evidence: "host"`, `candidate`, `seed`, `arms`, `runtime` (`host`, `model`, `effort`, `display_limit`), `caches`, `blocks`, `max_retries`, and `tasks`. Each task has `id`, `workflow`, `kind`, and compared `arms`, plus a distinct `fixture_sha256`. `confirmatory` pins `min_tasks`, `min_blocks`, `oracle_sha256`, and `spend_cap_usd_micros`. The minimum design uses 20 distinct tasks and five blocks, but meeting those counts alone does not guarantee a pass. Keep workflows and cache strata separate. The oracle's `answers` maps task IDs to exact answer keys. Jest keys contain `suite`, `test`, `expected`, `received`, and `location`. Search keys contain `path`, `line`, and `text`.
