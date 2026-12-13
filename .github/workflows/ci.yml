@@ -21,6 +21,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - run: python3 -B -m unittest discover -s evals -p test_task_bench.py
       - run: cargo run --locked --quiet -- filters test
       - run: cargo run --locked --quiet -- eval evals/sessions/cargo-failure.json
         env:
