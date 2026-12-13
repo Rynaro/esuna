@@ -18,7 +18,7 @@ Esuna keeps failures visible, trims repetitive output, and preserves exit status
 | [Complete Jest first responses](evals/LOCAL_BENCHMARK.md#stage-3-task-results) | 0/5, previous Esuna | 5/5, opt-in | Two failures, simulated 4,096-byte display limit |
 | [Cargo failure diagnostic](evals/LOCAL_BENCHMARK.md#warm-real-cargo-check) | 412 ms, buffered | 42 ms, live | Median time to local pipe, controlled 350 ms delay |
 
-The replay's median byte reduction was 41.9%. Large inputs skew the aggregate. Estimates use `ceil(bytes / 4)`. Provider savings remain unmeasured. Jest and Cargo improvements are opt-in with `ESUNA_JEST_ASSERTIONS=1` and `ESUNA_CARGO_LIVE_STDERR=1`. [See command examples](assets/output-comparison.svg).
+The median byte reduction was 41.9%. Large inputs skew the total. The `ceil(bytes / 4)` estimate is not a provider bill. Jest and Cargo improvements are opt-in with `ESUNA_JEST_ASSERTIONS=1` and `ESUNA_CARGO_LIVE_STDERR=1`. [See command examples](assets/output-comparison.svg).
 
 Esuna works from the shell and supports Claude Code, Codex, Cursor, and OpenCode.
 

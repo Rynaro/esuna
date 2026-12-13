@@ -73,6 +73,29 @@ fn kept(shown: &str, line: &str) -> bool {
 
 #[test]
 fn every_manifest_row_is_deterministic_never_worse_and_faithful() {
+    // Overflow indexing uses the process-wide data directory. Run in a child
+    // so the test can isolate it without changing the parallel harness's env.
+    if std::env::var_os("ESUNA_INVARIANTS_CHILD").is_none() {
+        let data = tempfile::tempdir().unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "every_manifest_row_is_deterministic_never_worse_and_faithful",
+            ])
+            .env("ESUNA_INVARIANTS_CHILD", "1")
+            .env("ESUNA_DATA_DIR", data.path())
+            .env("ESUNA_HISTORY", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
     let rows = manifest();
     assert!(rows.len() >= 18, "{}", rows.len());
     let filters = builtin_filters();
@@ -123,7 +146,8 @@ fn every_manifest_row_preserves_the_fixture_exit_code() {
         fs::write(&body, &raw).unwrap();
         let tool = row.command.split_whitespace().next().unwrap();
         let stub = dir.path().join(tool);
-        let script = format!("#!/bin/sh\ncat \"{}\"\nexit {exit_code}\n", body.display());
+        let script =
+            format!("#!/bin/sh\nset -e\n/bin/cat \"$ESUNA_FIXTURE_BODY\"\nexit {exit_code}\n");
         fs::write(&stub, script).unwrap();
         let mut perms = fs::metadata(&stub).unwrap().permissions();
         perms.set_mode(0o755);
@@ -133,6 +157,8 @@ fn every_manifest_row_preserves_the_fixture_exit_code() {
         let out = Command::new(env!("CARGO_BIN_EXE_esuna"))
             .args(&args)
             .env("PATH", dir.path())
+            .env("ESUNA_FIXTURE_BODY", &body)
+            .env("ESUNA_DATA_DIR", dir.path().join("data"))
             .env("ESUNA_RECALL_DIR", recall.path())
             .env("ESUNA_NO_PROJECT_FILTERS", "1")
             .output()
