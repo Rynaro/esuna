@@ -68,6 +68,11 @@ pub(crate) fn compact(text: &str, budget: &Budget) -> Option<String> {
     if !found || !suite_has_assertions {
         return None;
     }
+    // Keep the post-drop body when it fits. Omission markers could otherwise
+    // grow a short body and cause the size guard to restore dropped lines.
+    if fits_preview(text, budget) {
+        return Some(text.to_string());
+    }
     for ((slot, plain), original) in keep.iter_mut().zip(lines).zip(&original.lines) {
         *slot |= budget::is_must_keep(plain)
             || budget::is_must_keep(original)
@@ -76,20 +81,27 @@ pub(crate) fn compact(text: &str, budget: &Budget) -> Option<String> {
                 .any(|prefix| plain.starts_with(prefix));
     }
     let preview = budget::render_selection(&original, &keep, text);
+
+    // The full failure is safer when complete protected evidence cannot fit.
+    Some(if fits_preview(&preview, budget) {
+        preview
+    } else {
+        text.to_string()
+    })
+}
+
+fn fits_preview(text: &str, budget: &Budget) -> bool {
     let max_bytes = budget
         .max_bytes
         .filter(|cap| *cap > 0)
         .map_or(MAX_PREVIEW_BYTES, |cap| {
             (cap as usize).min(MAX_PREVIEW_BYTES)
         });
-    let fits = preview.len() <= max_bytes
+    text.len() <= max_bytes
         && budget
             .max_lines
             .filter(|cap| *cap > 0)
-            .map_or(true, |cap| preview.lines().count() <= cap as usize);
-
-    // The full failure is safer when complete protected evidence cannot fit.
-    Some(if fits { preview } else { text.to_string() })
+            .map_or(true, |cap| text.lines().count() <= cap as usize)
 }
 
 fn boundary(line: &str) -> bool {
@@ -287,15 +299,23 @@ mod tests {
 
     #[test]
     fn keeps_nested_field_names_with_their_changed_values() {
-        let raw = concat!(
+        let diagnostic = concat!(
             "FAIL src/test.js\n  ● schedule\n    - Expected  - 2\n    + Received  + 2\n\n",
             "      Object {\n        \"billing\": Object {\n",
             "    -     \"schedule\": \"Monday\",\n    +     \"schedule\": \"Tuesday\",\n",
             "        },\n        \"shipping\": Object {\n",
             "    -     \"schedule\": \"Tuesday\",\n    +     \"schedule\": \"Monday\",\n",
             "        },\n      }\n\n      at Object.toEqual (src/test.js:5:36)\n",
+            "Test Suites: 1 failed, 1 total\n",
         );
-        let preview = compact(raw, &Budget::default()).unwrap();
+        let raw = format!("{diagnostic}{}", "Unrelated coverage detail\n".repeat(40));
+        let budget = Budget {
+            max_lines: Some(36),
+            ..Budget::default()
+        };
+        let preview = compact(&raw, &budget).unwrap();
+        assert!(preview.lines().count() <= 36);
+        assert!(!preview.contains("Unrelated coverage detail"));
         assert!(preview.contains("\"billing\": Object {\n    -     \"schedule\": \"Monday\""));
         assert!(preview.contains("\"shipping\": Object {\n    -     \"schedule\": \"Tuesday\""));
     }

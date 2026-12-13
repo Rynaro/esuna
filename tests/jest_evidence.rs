@@ -193,3 +193,23 @@ fn assertion_evidence_rejects_a_line_shared_by_both_labels() {
     let errors = String::from_utf8(invalid.stderr).unwrap();
     assert!(errors.contains("does not match the original"), "{errors}");
 }
+
+#[test]
+fn built_in_filter_goldens_pass_with_jest_evidence_enabled() {
+    let home = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_esuna"))
+        .args(["filters", "test"])
+        .env("HOME", home.path())
+        .env("ESUNA_CONFIG", home.path().join("config.toml"))
+        .env("ESUNA_NO_PROJECT_FILTERS", "1")
+        .env("ESUNA_JEST_ASSERTIONS", "1")
+        .env_remove("ESUNA_FILTERS")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
