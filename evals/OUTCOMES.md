@@ -52,6 +52,16 @@ Each row contains two distinct tasks, each repeated five times. All 100 planned 
 
 In six additional noisy-listing fixtures, exact target lines improved from 0/40 to 15/40 in the 4 KiB views. Diagnostic, Unicode, and sparse-file rows appeared. Irregular counters, opaque IDs, and a colon-bearing filename still missed. These exploratory cases informed development and are not independent confirmation.
 
+## Irregular search and literal recovery
+
+The optional `--search-sample` screen adds `ESUNA_SEARCH_RUNS=sample` beside mode `1`, default Esuna, native `rg`, RTK 1.3.0, and tokf 0.2.55. Each five-block run completed 250 scripted attempts with expected statuses. The three irregular-listing tasks scored 15/15 for sampled Esuna at both display limits. Mode `1`, default Esuna, RTK, tokf, and broad native search scored 0/15 at 4 KiB. At 128 KiB, native and tokf also scored 15/15. Scoped native search, where the key was supplied, scored 15/15 at both limits. Original known-key search and Esuna's Jest task results were unchanged.
+
+At 4 KiB, sampled previews were 3,179–3,234 bytes. Regular/default previews were 8,482–9,122 bytes, and broad native output was 88,997–95,793 bytes. Median command time was 32 ms for sampling, 31 ms for mode `1`, 31 ms by default, and 21 ms for broad native search. These measure command runtime only.
+
+A separate sealed, redaction-disabled probe covered four noisy listings across five repeats. Sampling surfaced 20/35 target lines on the first command, versus 0/35 with mode `1`. It retained 80/80 boundaries and 10/10 target lines in short lists. All 20 archives matched native output byte for byte. One additional `esuna recall <archive> --fixed-strings <known-literal>` lookup recovered each of the 15 missed lines. The earlier six exploratory listings improved from 15/40 with mode `1` to 35/40 with sampling. In a separate opaque-ID control, broad searches scored 0/5 at 4 KiB while scoped native search scored 5/5. At 128 KiB, broad native search and tokf also found the ID in all five attempts. Results are scripted and inconclusive for agent outcomes. No live models or provider costs were measured.
+
+Reproduce the paired screen by adding `--search-sample` to the `outcome_local.py` command above, then pass the resulting plan, oracle, and records to `outcome_eval.py` as shown there. The original `--search-runs` screen remains reproducible with the same command and saved task set.
+
 ## Importing a real host run
 
 The scorer consumes `plan.json`, `oracle.json`, and `records.json`. The synthetic `dataset(evidence="host")` in `test_outcome_eval.py` demonstrates the schema but is not host evidence. A real plan uses `schema`, `evidence: "host"`, `candidate`, `seed`, `arms`, `runtime` (`host`, `model`, `effort`, `display_limit`), `caches`, `blocks`, `max_retries`, and `tasks`. Each task has `id`, `workflow`, `kind`, and compared `arms`, plus a distinct `fixture_sha256`. `confirmatory` pins `min_tasks`, `min_blocks`, `oracle_sha256`, and `spend_cap_usd_micros`. The minimum design uses 20 distinct tasks and five blocks, but meeting those counts alone does not guarantee a pass. Keep workflows and cache strata separate. The oracle's `answers` maps task IDs to exact answer keys. Jest keys contain `suite`, `test`, `expected`, `received`, and `location`. Search keys contain `path`, `line`, and `text`.
@@ -66,4 +76,4 @@ For eligible host evidence, the lower 95% bound for verified-success difference 
 
 Against a named comparator, `advantage_in_sample` requires the upper 95% cost-per-solve ratio to be at most 0.95 or the upper 95% time-per-solve ratio at most 0.90, with the other ratio at most 1.05. `parity_in_sample` requires upper 95% cost and time ratios at or below 1.05. Both labels require the quality condition above, complete protected checks and telemetry, adequate task and block counts, and spend within the declared cap. These minimum counts alone do not guarantee a pass. Both labels are in-sample results and need independent replication before any broad claim.
 
-This guide summarizes `outcome_local.py`, `outcome_eval.py`, their tests, and the final 4 KiB and 128 KiB reports generated 2026-12-12.
+This guide summarizes `outcome_local.py`, `outcome_eval.py`, their tests, and the original reports generated 2026-12-12. The irregular-search screen was generated 2026-12-13.

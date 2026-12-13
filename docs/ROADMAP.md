@@ -1,6 +1,6 @@
 # Esuna delivery roadmap
 
-**Updated** 2026-12-12 · **Research and evidence** [Competitive landscape](research/2026-12-12-competitive-landscape.md) · [Local comparison report](../evals/LOCAL_BENCHMARK.md) · [Outcome evaluation](../evals/OUTCOMES.md)
+**Updated** 2026-12-13 · **Research and evidence** [Competitive landscape](research/2026-12-12-competitive-landscape.md) · [Local comparison report](../evals/LOCAL_BENCHMARK.md) · [Outcome evaluation](../evals/OUTCOMES.md)
 
 ## Direction
 
@@ -17,6 +17,7 @@ The initial research found two Stage 1 defects. Wrapped `cat` could change unsaf
 | 3. Matched local task comparisons | Screening complete | Five randomized blocks across nine workflows, with pinned Esuna and peer binaries. Provider usage and actual model outcomes were unavailable, so confirmatory provider comparisons remain deferred. |
 | 4. Measured expansion | Local screening complete, opt-in | Live stderr for direct built-in Cargo tests passed local latency and output gates. It remains opt-in while broader workflow and host coverage are gathered. |
 | 5. Numbered search preview | Local screening complete, opt-in | Matched fixtures scored 10/10 with predictable runs and 0/10 with Esuna's default preview at both simulated display limits. See the [search comparison](../evals/OUTCOMES.md#opt-in-search-run-comparison). |
+| 6. Irregular listings and literal recovery | Local screening complete, opt-in | Sampling surfaced rare changes in irregular numbered listings. A bounded literal archive lookup recovers known keys that cannot be identified from the first listing. See the [search comparison](../evals/OUTCOMES.md#irregular-search-and-literal-recovery). |
 
 ## Stage 1 — byte fidelity and recovery
 
@@ -49,6 +50,10 @@ Set `ESUNA_CARGO_LIVE_STDERR=1` for direct built-in `cargo test` runs. Stderr st
 ## Stage 5 — numbered search preview
 
 The opt-in `ESUNA_SEARCH_RUNS=1` preview folds long runs of numbered `rg` or `grep` matches when paths, literal text, and numeric steps remain consistent. It retains full run boundaries, exceptional rows, and diagnostics. Omitted rows stay available through the raw recall archive. Unsupported formats and ambiguous file boundaries use the established search path. See [CLI reference](REFERENCE.md#optional-numbered-search-preview) and the [local matched screen](../evals/OUTCOMES.md#opt-in-search-run-comparison).
+
+## Stage 6 — irregular listings and literal recovery
+
+`ESUNA_SEARCH_RUNS=sample` tries predictable-run folding first, then a bounded sample when one file has increasing line numbers and at least 90% of rows share a shape. `esuna recall <path> --fixed-strings <literal>` scans an archive for a known key within a byte limit, even without an overflow index. Local scripted comparisons improved first-view recovery for the tested noisy listings. Fields that vary on most rows and opaque values without a visible signal can still be missed. These screens do not measure model outcomes. See [CLI reference](REFERENCE.md#optional-numbered-search-preview) and [local results](../evals/OUTCOMES.md#irregular-search-and-literal-recovery).
 
 ## Next checks and rollback
 
