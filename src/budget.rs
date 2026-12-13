@@ -219,7 +219,7 @@ fn reserved_line(line: &str, exit_code: i32) -> bool {
 
 fn failure_marker(line: &str) -> bool {
     line.contains("panicked at")
-        || line.contains("assertion")
+        || (line.contains("assertion") && !MINITEST_TIMING.is_match(line))
         || line.contains("AssertionError")
         || line.contains("Traceback")
         || line.contains("FAILED")
@@ -749,6 +749,12 @@ fn join(lines: &[String], sep: &str, trailing: bool) -> String {
 static FILE_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b[\w./\\-]+\.[A-Za-z0-9]{1,6}:\d+(?::\d+)?\b").unwrap());
 static FAIL_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bFAIL\b").unwrap());
+static MINITEST_TIMING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^Finished in [0-9]+(?:\.[0-9]+)?s, [0-9]+(?:\.[0-9]+)? runs/s, [0-9]+(?:\.[0-9]+)? assertions/s\.$",
+    )
+    .unwrap()
+});
 static ERROR_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^[ \t]*error\b").unwrap());
 static RAN_TESTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Ran \d+ tests").unwrap());
 static PASSED_FAILED: LazyLock<Regex> =
