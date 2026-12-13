@@ -6,7 +6,9 @@ The hook path does not create files, directories, or a database. On bad input, a
 
 ## Install with `esuna init`
 
-`esuna init [--agent claude|cursor|codex|opencode|all] [--global|--project] [--dry-run] [--uninstall] [--yes]` installs one fail-open hook. The default is `all` and `--project`. An entry is esuna's when its command contains `esuna hook`. Other entries are not rewritten and are not removed. `--dry-run` prints a unified diff and writes nothing. `--uninstall` removes only esuna's entries. The first write copies the previous bytes to `<file>.esuna.bak` and does not replace that backup. Writes are atomic.
+`esuna init [--agent claude|cursor|codex|opencode|all] [--global|--project] [--dry-run] [--uninstall] [--yes]` installs one fail-open hook. The default is `all` and `--project`. Esuna recognizes its exact managed hook command, either `esuna hook <agent>` or the installed `sh -c` wrapper. Claude Code and Codex use the `PreToolUse` event with a `Bash` matcher and a nested command hook. Cursor uses `preToolUse` with the `Shell` matcher. Unrelated entries are preserved.
+
+`init` validates and plans all selected targets before the first write. This avoids partial setup when a later selected configuration is malformed. Writes are atomic per file and the first write backs up the prior bytes to `<file>.esuna.bak` without replacing an existing backup. There is no transaction across multiple files. A write failure can leave earlier files changed. `--dry-run` prints a unified diff and writes nothing. Review its contents before sharing because personal settings can appear in the diff. Setup refuses symbolic-link targets. The OpenCode plugin is changed only when it matches Esuna's managed content. A custom plugin is preserved. `--uninstall` removes only the exact Esuna hook and restores a compatible backup when possible. See the [v1 compatibility guide](COMPATIBILITY.md#hook-setup-safety).
 
 The shell command esuna installs is:
 

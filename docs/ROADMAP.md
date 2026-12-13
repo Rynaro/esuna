@@ -22,6 +22,9 @@ The initial research found two Stage 1 defects. Wrapped `cat` could change unsaf
 | 8. Focused literal search | Local screening complete, opt-in | A caller-supplied literal can surface opaque identifiers while preserving broad search context and archive recovery. See the [focused search comparison](../evals/OUTCOMES.md#focused-literal-search). |
 | 9. Multi-target search | Local screening complete, opt-in | Repeated `--focus` flags retrieve several caller-supplied literals in one broad search. See the [multi-target comparison](../evals/OUTCOMES.md#multi-target-search). |
 | 10. Multi-target archive lookup | Local screening complete | Repeated `recall --fixed-strings` flags recover several known literals from one stored archive. See the [archive lookup comparison](../evals/OUTCOMES.md#multi-target-archive-lookup). |
+| 11. Paginated archive recovery | Complete | Ordered, bounded literal pages recover complete matching rows with stale-cursor checks. |
+| 12. Persistent page sessions | Complete | One validated archive snapshot serves a sequence of bounded recovery pages. |
+| 13. v1.0.0 expansion | Candidate complete, release pending | Structured records, normalized diagnostics, configuration-only doctor readiness, safer hook preflight, and four verified package targets. Local evidence and contract boundaries are in the [v1 guide](COMPATIBILITY.md) and [evaluation guide](../evals/README.md#v1-structured-output-screen). No tag or release exists. |
 
 ## Stage 1 — byte fidelity and recovery
 
@@ -82,6 +85,12 @@ Opt-in `--page` starts an ordered literal lookup that returns complete matching 
 ## Stage 12 — persistent page sessions
 
 Opt-in `--page-session` loads, validates, and searches one archive snapshot while a caller requests one bounded page at a time. Each newline on stdin advances one page, and the ordinary cursor remains available if the session ends early. On a 5.68 MB synthetic gzip log with 275 sparse matches and 13 pages, median local recovery time fell from 273 ms to 32 ms with history enabled. A single 131,072-byte response took 16 ms. The 18 KB control showed little session benefit. The script requested each next page immediately. See [persistent page-session results](../evals/OUTCOMES.md#persistent-page-session) and [CLI reference](REFERENCE.md#persistent-page-session).
+
+## Stage 13 — v1.0.0 expansion
+
+The candidate adds explicit `records` and `diagnostics` commands with versioned JSON responses, bounded whole-row pagination, and archive input. `doctor --json --check` reports host configuration readiness without launching a host. `init` plans and validates selected targets before per-file writes, refuses symlink targets, and protects custom OpenCode plugins. The package workflow checks extracted binaries for Linux x86_64 and aarch64 and macOS x86_64 and aarch64.
+
+Local checks compared 25 synthetic recovery cases and four real reports from Cargo, Ruff, and ESLint. These are format and fixture screens. They do not measure agent success, provider usage, cost, or broad competitor performance. At a 256-byte cap, scoped Python search performed better than Esuna, so these results do not support a universal preference. Details and reproduction are in the [v1 structured-output screen](../evals/README.md#v1-structured-output-screen).
 
 ## Next checks and rollback
 
