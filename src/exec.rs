@@ -5,7 +5,7 @@ use crate::live_cargo;
 use crate::pipe::parse_shaper;
 use crate::recall::archive_hash;
 use crate::recall_dir;
-use crate::strategies::{present, Ctx, Shown};
+use crate::strategies::{present, present_with_search, Ctx, Shown};
 use crate::tokens::{estimate_token_len, estimate_tokens};
 use std::io::{self, Write};
 use std::process::{Command, ExitStatus, Stdio};
@@ -43,7 +43,12 @@ pub fn execute(argv: &[&str]) -> i32 {
     };
     let dir = recall_dir();
     let ctx = Ctx::new(&command, code);
-    let shown_out = present(filter, stdout, &ctx, Some(&dir));
+    let search_format = if code == 0 && stderr.is_empty() && filter.is_builtin_grep() {
+        crate::search_runs::enabled(argv)
+    } else {
+        None
+    };
+    let shown_out = present_with_search(filter, stdout, &ctx, Some(&dir), search_format);
     let _ = write!(io::stdout(), "{}", shown_out.text);
     let mut stats = stream_stats(stdout, &shown_out);
     if filter.filter_stderr {
