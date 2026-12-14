@@ -37,17 +37,22 @@ impl Shaper {
 
 /// `None` when the text is not a supported shaper. Callers must not run it.
 pub fn parse_shaper(input: &str) -> Option<Shaper> {
+    parse_shaper_with(input, true)
+}
+
+/// Automatic rewrites buffer the producer to EOF before running the shaper.
+/// Leave consumers with an early output limit in the original shell pipeline.
+pub(crate) fn parse_rewrite_shaper(input: &str) -> Option<Shaper> {
+    parse_shaper_with(input, false)
+}
+
+fn parse_shaper_with(input: &str, allow_early_exit: bool) -> Option<Shaper> {
     let words = literal_words(input)?;
     let name = words.first()?;
     match name.as_str() {
-        "head" | "tail" => parse_head_tail(&words).map(|argv| {
-            if name == "head" {
-                Shaper::Head(argv)
-            } else {
-                Shaper::Tail(argv)
-            }
-        }),
-        "grep" => parse_grep(&words).map(Shaper::Grep),
+        "head" if allow_early_exit => parse_head_tail(&words).map(Shaper::Head),
+        "tail" => parse_head_tail(&words).map(Shaper::Tail),
+        "grep" => parse_grep(&words, allow_early_exit).map(Shaper::Grep),
         _ => None,
     }
 }
@@ -89,7 +94,7 @@ fn parse_head_tail(words: &[String]) -> Option<Vec<String>> {
     Some(words.to_vec())
 }
 
-fn parse_grep(words: &[String]) -> Option<Vec<String>> {
+fn parse_grep(words: &[String], allow_early_exit: bool) -> Option<Vec<String>> {
     let mut i = 1;
     let mut patterns = 0usize;
     while i < words.len() {
@@ -111,14 +116,14 @@ fn parse_grep(words: &[String]) -> Option<Vec<String>> {
         }
         if matches!(word, "-m" | "-A" | "-B" | "-C") {
             let count = words.get(i + 1)?;
-            if !is_digits(count) {
+            if (!allow_early_exit && word == "-m") || !is_digits(count) {
                 return None;
             }
             i += 2;
             continue;
         }
-        if let Some(rest) = attached_count(word) {
-            if !is_digits(rest) {
+        if let Some((flag, count)) = attached_count(word) {
+            if (!allow_early_exit && flag == "-m") || !is_digits(count) {
                 return None;
             }
             i += 1;
@@ -137,11 +142,11 @@ fn parse_grep(words: &[String]) -> Option<Vec<String>> {
     (patterns == 1).then(|| words.to_vec())
 }
 
-fn attached_count(word: &str) -> Option<&str> {
+fn attached_count(word: &str) -> Option<(&'static str, &str)> {
     for flag in ["-m", "-A", "-B", "-C"] {
         if let Some(rest) = word.strip_prefix(flag) {
             if !rest.is_empty() {
-                return Some(rest);
+                return Some((flag, rest));
             }
         }
     }
@@ -265,6 +270,8 @@ mod tests {
         );
         assert_argv("grep 'foo bar'", &["grep", "foo bar"]);
         assert_argv("grep '*'", &["grep", "*"]);
+        assert_argv("grep -m 1 foo", &["grep", "-m", "1", "foo"]);
+        assert_argv("grep -m1 foo", &["grep", "-m1", "foo"]);
         assert!(parse_shaper("grep -q x").is_none());
         assert!(parse_shaper("grep -r x").is_none());
         assert!(parse_shaper("grep -l x").is_none());
