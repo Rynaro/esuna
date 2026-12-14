@@ -1,5 +1,5 @@
 use crate::filters::Filter;
-use crate::pipe::parse_shaper;
+use crate::pipe::parse_rewrite_shaper;
 
 struct Segment<'a> {
     text: &'a str,
@@ -306,7 +306,7 @@ fn wrap_pipeline(segment: &str, filters: &[Filter], session: Option<&str>) -> Op
     if shaper.is_empty() {
         return None;
     }
-    let parsed = parse_shaper(shaper)?;
+    let parsed = parse_rewrite_shaper(shaper)?;
     let at = command_at(stage)?;
     let command = &stage[at..];
     if stream_denied(command) {
@@ -628,29 +628,26 @@ mod tests {
 
     #[test]
     fn simple_shapers_wrap_and_other_pipes_stay() {
-        assert_eq!(
-            rw("cargo test | head"),
-            Some("esuna --then 'head' cargo test".into())
-        );
+        assert_eq!(rw("cargo test | head"), None);
         assert_eq!(
             rw("cargo test | tail -n 20"),
             Some("esuna --then 'tail -n 20' cargo test".into())
         );
         assert_eq!(
-            rw("git diff | head -50"),
-            Some("esuna --then 'head -50' git diff".into())
+            rw("git diff | tail -50"),
+            Some("esuna --then 'tail -50' git diff".into())
         );
         assert_eq!(
-            rw("rg foo | head"),
-            Some("esuna --then 'head' rg foo".into())
+            rw("rg foo | tail"),
+            Some("esuna --then 'tail' rg foo".into())
         );
         assert_eq!(
             rw("git diff | grep foo"),
             Some("esuna --then 'grep foo' git diff".into())
         );
         assert_eq!(
-            rw("FOO=1 cargo test | head"),
-            Some("FOO=1 esuna --then 'head' cargo test".into())
+            rw("FOO=1 cargo test | tail"),
+            Some("FOO=1 esuna --then 'tail' cargo test".into())
         );
         assert_eq!(
             rw(r#"git diff | grep "it's here""#),

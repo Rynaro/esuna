@@ -38,19 +38,37 @@ fn assert_untouched(command: &str) {
     assert!(out.stdout.is_empty(), "{command}");
 }
 
+#[cfg(unix)]
+#[test]
+fn automatic_pipelines_preserve_early_output_and_exit() {
+    let output = Command::new("python3")
+        .args([
+            "-B",
+            "tests/fixtures/early_pipeline.py",
+            env!("CARGO_BIN_EXE_esuna"),
+        ])
+        .output()
+        .expect("run bounded FIFO regression test");
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 fn rewrite_accepts_simple_shapers_and_declines_the_rest() {
-    assert_rewritten("cargo test | head", "esuna --then 'head' cargo test");
     assert_rewritten(
         "cargo test | tail -n 20",
         "esuna --then 'tail -n 20' cargo test",
     );
-    assert_rewritten("git diff | head -50", "esuna --then 'head -50' git diff");
-    assert_rewritten("rg foo | head", "esuna --then 'head' rg foo");
+    assert_rewritten("git diff | tail -50", "esuna --then 'tail -50' git diff");
+    assert_rewritten("rg foo | tail", "esuna --then 'tail' rg foo");
     assert_rewritten("git diff | grep foo", "esuna --then 'grep foo' git diff");
     assert_rewritten(
-        "FOO=1 cargo test | head",
-        "FOO=1 esuna --then 'head' cargo test",
+        "FOO=1 cargo test | tail",
+        "FOO=1 esuna --then 'tail' cargo test",
     );
 
     assert_untouched("cargo test | grep ok");
@@ -65,6 +83,35 @@ fn rewrite_accepts_simple_shapers_and_declines_the_rest() {
     assert_untouched("cargo test > out.txt");
     assert_untouched("cargo test <<EOF");
     assert_untouched("echo $(cargo test)");
+}
+
+#[test]
+fn rewrite_keeps_early_exit_consumers_in_the_shell() {
+    for command in [
+        "git diff | head",
+        "git diff | head -50",
+        "git diff | head -n1",
+        "git diff | head -c1",
+        "git diff | 'head' '-n' '1'",
+        "git diff | grep -m 1 match",
+        "git diff | grep -m1 match",
+        "git diff | grep match '-m1'",
+        "git diff | grep -e match '-m' '1'",
+    ] {
+        assert_untouched(command);
+    }
+    assert_rewritten(
+        "git status; cat event-feed | head -n 1",
+        "esuna git status; cat event-feed | head -n 1",
+    );
+    assert_rewritten(
+        "git diff | grep -e '-m1'",
+        "esuna --then 'grep -e '\\''-m1'\\''' git diff",
+    );
+    assert_rewritten(
+        "git diff | grep -e-m1",
+        "esuna --then 'grep -e-m1' git diff",
+    );
 }
 
 #[test]
