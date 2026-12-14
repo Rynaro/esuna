@@ -58,11 +58,13 @@ esuna init --agent codex
 esuna doctor --agent codex --json --check
 ```
 
-`init` validates and plans every selected file before it writes any selected file. This prevents a malformed later target from leaving earlier targets updated. Writes are atomic per file and existing files are backed up once to a sibling `.esuna.bak`. There is no cross-host transaction. A filesystem failure during the write phase can leave earlier files applied, so inspect the dry-run diff and the resulting state after an error. Review dry-run output before sharing it because existing configuration values may be personal.
+`init` validates and plans every selected file before it writes any selected file. It refuses duplicate object keys after JSON string unescaping and the reserved `$serde_json::private::RawValue` key at any depth. Preflight completes before any selected target or backup is written. Unrelated values, including exact numeric spellings, are preserved, though a successful edit may change JSON formatting.
 
-Setup refuses symbolic-link targets. Invalid or unsupported host configuration is preserved and reported as an error. The OpenCode plugin is only replaced or removed when its content matches Esuna's managed plugin. A different plugin is protected. `--uninstall` removes Esuna's hook and restores a backup where available.
+Writes are atomic per file and existing files are backed up once to a sibling `.esuna.bak`. There is no cross-host transaction. A filesystem failure during the write phase can leave earlier files applied, so inspect the dry-run diff and the resulting state after an error. Review dry-run output before sharing it because existing configuration values may be personal.
 
-To roll back after setup, run `esuna init --agent NAME --uninstall` and inspect the resulting configuration. Uninstall restores a compatible backup when the current Esuna-managed portion still matches. Later edits are preserved. Review both files before restoring a backup manually.
+Setup refuses symbolic-link targets. Invalid or unsupported host configuration is preserved and reported as an error. The OpenCode plugin is only replaced or removed when its content matches Esuna's managed plugin. A different plugin is protected. `--uninstall` removes Esuna's hook.
+
+To roll back after setup, run `esuna init --agent NAME --uninstall` and inspect the resulting configuration. A compatible backup restores the original bytes and preserves the target's mode, including private mode `0600` on Unix. If settings changed after installation, uninstall removes Esuna's managed hook while preserving the current settings instead of restoring a stale backup. Review both files before restoring a backup manually.
 
 ## Upgrade and rollback
 

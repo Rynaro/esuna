@@ -1,7 +1,9 @@
 //! Install and inspect fail-open host hooks in each host's shell event.
 
+mod json;
+
+use json::Json;
 use serde::Serialize;
-use serde_json::{Map, Value};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -381,7 +383,7 @@ fn plan_change(target: Target, uninstall: bool) -> Result<Option<Change>, String
         Kind::Json => {
             let mut value = match current.as_deref() {
                 Some(bytes) => parse_object(bytes, &target.display)?,
-                None => json_object(),
+                None => Json::object([]),
             };
             let view = JsonHook::new(target.agent);
             view.validate(&value)
@@ -396,7 +398,7 @@ fn plan_change(target: Target, uninstall: bool) -> Result<Option<Change>, String
                     return Ok(None);
                 }
                 view.install(&mut value);
-                render_json(&value).into_bytes()
+                render_json(&value).map_err(|err| format!("{}: {err}", target.display))?
             }
         }
     };
@@ -407,7 +409,10 @@ fn plan_change(target: Target, uninstall: bool) -> Result<Option<Change>, String
     }))
 }
 
-fn restored_bytes(path: &Path, stripped: Option<(&JsonHook, &Value)>) -> Result<Vec<u8>, String> {
+fn restored_bytes(
+    path: &Path,
+    stripped: Option<(&JsonHook, &Json<'_>)>,
+) -> Result<Vec<u8>, String> {
     let bak = bak_path(path);
     if fs::symlink_metadata(&bak).is_ok_and(|meta| meta.is_file()) {
         let original = fs::read(&bak).map_err(|err| err.to_string())?;
@@ -416,7 +421,9 @@ fn restored_bytes(path: &Path, stripped: Option<(&JsonHook, &Value)>) -> Result<
                 if &backup == stripped {
                     return Ok(original);
                 }
-                if view.validate(&backup).is_ok() {
+                // A backup that contains the managed hook is incompatible
+                // with uninstall, even if stripping it yields the same data.
+                if view.validate(&backup).is_ok() && !view.present(&backup) {
                     view.install(&mut backup);
                     view.remove(&mut backup);
                     if &backup == stripped {
@@ -432,7 +439,7 @@ fn restored_bytes(path: &Path, stripped: Option<(&JsonHook, &Value)>) -> Result<
         if view.disposable(stripped) {
             return Ok(Vec::new());
         }
-        return Ok(render_json(stripped).into_bytes());
+        return render_json(stripped).map_err(|err| format!("{}: {err}", path.display()));
     }
     Ok(Vec::new())
 }
@@ -456,18 +463,16 @@ impl JsonHook {
         self.agent.event()
     }
 
-    fn validate(&self, root: &Value) -> Result<(), String> {
+    fn validate(&self, root: &Json<'_>) -> Result<(), String> {
         if self.agent == Agent::Cursor
-            && root
-                .get("version")
-                .is_some_and(|version| version.as_u64() != Some(1))
+            && root.get("version").is_some_and(|version| !version.is_one())
         {
             return Err("expected Cursor hooks version 1".into());
         }
         let Some(hooks) = root.get("hooks") else {
             return Ok(());
         };
-        if !hooks.is_object() {
+        if hooks.as_object().is_none() {
             return Err("expected a hooks object".into());
         }
         let Some(event) = hooks.get(self.event()) else {
@@ -477,14 +482,14 @@ impl JsonHook {
             .as_array()
             .ok_or_else(|| format!("expected hooks.{} to be an array", self.event()))?;
         for entry in entries {
-            if !entry.is_object() {
+            if entry.as_object().is_none() {
                 return Err(format!("expected an object in hooks.{}", self.event()));
             }
             if self.agent != Agent::Cursor
                 && entry.get("hooks").is_some_and(|nested| {
                     !nested
                         .as_array()
-                        .is_some_and(|items| items.iter().all(Value::is_object))
+                        .is_some_and(|items| items.iter().all(|item| item.as_object().is_some()))
                 })
             {
                 return Err(format!(
@@ -496,77 +501,91 @@ impl JsonHook {
         Ok(())
     }
 
-    fn matches_command(&self, entry: &Value) -> bool {
+    fn matches_command(&self, entry: &Json<'_>) -> bool {
         entry
             .get("command")
-            .and_then(Value::as_str)
+            .and_then(Json::as_str)
             .is_some_and(|command| command == self.command || command == self.direct_command)
     }
 
-    fn matches_nested(&self, entry: &Value) -> bool {
-        entry.get("type").and_then(Value::as_str) == Some("command") && self.matches_command(entry)
+    fn matches_nested(&self, entry: &Json<'_>) -> bool {
+        entry.get("type").and_then(Json::as_str) == Some("command") && self.matches_command(entry)
     }
 
-    fn present(&self, root: &Value) -> bool {
-        let Some(events) = root["hooks"][self.event()].as_array() else {
+    fn present(&self, root: &Json<'_>) -> bool {
+        let Some(events) = root
+            .get("hooks")
+            .and_then(|hooks| hooks.get(self.event()))
+            .and_then(Json::as_array)
+        else {
             return false;
         };
         events.iter().any(|entry| {
-            let matcher = entry.get("matcher").and_then(Value::as_str);
+            let matcher = entry.get("matcher").and_then(Json::as_str);
             if self.agent == Agent::Cursor {
                 matcher == Some("Shell") && self.matches_command(entry)
             } else {
                 matcher == Some("Bash")
-                    && entry["hooks"]
-                        .as_array()
+                    && entry
+                        .get("hooks")
+                        .and_then(Json::as_array)
                         .is_some_and(|nested| nested.iter().any(|item| self.matches_nested(item)))
             }
         })
     }
 
-    fn configured(&self, root: &Value) -> bool {
+    fn configured(&self, root: &Json<'_>) -> bool {
         (self.agent != Agent::Cursor || root.get("version").is_some()) && self.present(root)
     }
 
-    fn install(&self, root: &mut Value) {
+    fn install(&self, root: &mut Json<'_>) {
         let present = self.present(root);
         let root = root.as_object_mut().expect("validated object");
         let entry = if self.agent == Agent::Cursor {
-            root.entry("version").or_insert(serde_json::json!(1));
-            serde_json::json!({ "matcher": "Shell", "command": self.command })
+            root.entry("version".into()).or_insert_with(Json::one);
+            Json::object([
+                ("matcher", Json::String("Shell".into())),
+                ("command", Json::String(self.command.clone())),
+            ])
         } else {
-            serde_json::json!({
-                "matcher": "Bash",
-                "hooks": [{ "type": "command", "command": self.command }]
-            })
+            Json::object([
+                ("matcher", Json::String("Bash".into())),
+                (
+                    "hooks",
+                    Json::Array(vec![Json::object([
+                        ("type", Json::String("command".into())),
+                        ("command", Json::String(self.command.clone())),
+                    ])]),
+                ),
+            ])
         };
         if present {
             return;
         }
         let hooks = root
-            .entry("hooks")
-            .or_insert_with(json_object)
+            .entry("hooks".into())
+            .or_insert_with(|| Json::object([]))
             .as_object_mut()
             .expect("validated hooks object");
         hooks
-            .entry(self.event())
-            .or_insert_with(|| Value::Array(Vec::new()))
+            .entry(self.event().into())
+            .or_insert_with(|| Json::Array(Vec::new()))
             .as_array_mut()
             .expect("validated event array")
             .push(entry);
     }
 
-    fn remove(&self, root: &mut Value) -> bool {
+    fn remove(&self, root: &mut Json<'_>) -> bool {
         let Some(entries) = root
             .get_mut("hooks")
             .and_then(|hooks| hooks.get_mut(self.event()))
-            .and_then(Value::as_array_mut)
+            .and_then(Json::as_array_mut)
         else {
             return false;
         };
         let mut removed = false;
         entries.retain_mut(|entry| {
-            let matcher = entry.get("matcher").and_then(Value::as_str);
+            let matcher = entry.get("matcher").and_then(Json::as_str);
             if self.agent == Agent::Cursor {
                 let ours = matcher == Some("Shell") && self.matches_command(entry);
                 removed |= ours;
@@ -575,7 +594,7 @@ impl JsonHook {
             if matcher != Some("Bash") {
                 return true;
             }
-            let Some(nested) = entry.get_mut("hooks").and_then(Value::as_array_mut) else {
+            let Some(nested) = entry.get_mut("hooks").and_then(Json::as_array_mut) else {
                 return true;
             };
             let before = nested.len();
@@ -589,13 +608,13 @@ impl JsonHook {
         removed
     }
 
-    fn disposable(&self, value: &Value) -> bool {
+    fn disposable(&self, value: &Json<'_>) -> bool {
         value
             .as_object()
             .expect("validated object")
             .iter()
             .all(|(key, child)| match key.as_str() {
-                "version" => self.agent == Agent::Cursor && child.as_u64() == Some(1),
+                "version" => self.agent == Agent::Cursor && child.is_one(),
                 "hooks" => child
                     .as_object()
                     .expect("validated hooks object")
@@ -608,22 +627,18 @@ impl JsonHook {
     }
 }
 
-fn parse_object(bytes: &[u8], display: &str) -> Result<Value, String> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|err| format!("{display}: {err}"))?;
-    if !value.is_object() {
+fn parse_object<'a>(bytes: &'a [u8], display: &str) -> Result<Json<'a>, String> {
+    let value = Json::parse(bytes).map_err(|err| format!("{display}: {err}"))?;
+    if value.as_object().is_none() {
         return Err(format!("{display} is not a JSON object"));
     }
     Ok(value)
 }
 
-fn render_json(value: &Value) -> String {
-    let mut text = serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_string());
-    text.push('\n');
-    text
-}
-
-fn json_object() -> Value {
-    Value::Object(Map::new())
+fn render_json(value: &Json<'_>) -> serde_json::Result<Vec<u8>> {
+    let mut bytes = serde_json::to_vec_pretty(value)?;
+    bytes.push(b'\n');
+    Ok(bytes)
 }
 
 fn read_optional(path: &Path) -> std::io::Result<Option<Vec<u8>>> {

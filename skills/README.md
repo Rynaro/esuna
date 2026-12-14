@@ -23,4 +23,4 @@ cargo build --locked
 python3 -B .agents/skills/esuna-hook-setup/scripts/probe_claude_setup.py target/debug/esuna
 ```
 
-The 0.15.0 baseline loses numeric precision. The probe also tests preservation of a later edit and reproduces the separate [#22](https://github.com/Rynaro/esuna/issues/22) disabled-hook readiness failure. Compare the candidate and record the result for each criterion tested.
+The original 0.15.0 baseline loses numeric precision. The baseline and candidate report the same version, so record each source commit with its probe result. The probe also checks the independent [#22](https://github.com/Rynaro/esuna/issues/22) disabled-hook readiness failure. Record the result for each criterion tested.

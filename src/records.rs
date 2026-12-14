@@ -1,7 +1,9 @@
 mod json;
 mod page;
 
-pub(crate) use json::validate as validate_json;
+pub(crate) use json::{
+    elements as json_elements, members as json_members, validate as validate_json,
+};
 pub(crate) use page::{PageMetadata, RowPage};
 
 use flate2::read::MultiGzDecoder;

@@ -75,11 +75,11 @@ fn array_index(token: &str) -> Option<usize> {
     }
 }
 
-pub(super) fn elements(value: &RawValue) -> Result<Vec<&RawValue>, String> {
+pub(crate) fn elements(value: &RawValue) -> Result<Vec<&RawValue>, String> {
     serde_json::from_str(value.get()).map_err(|err| err.to_string())
 }
 
-fn members(value: &RawValue) -> Result<BTreeMap<String, &RawValue>, String> {
+pub(crate) fn members(value: &RawValue) -> Result<BTreeMap<String, &RawValue>, String> {
     struct Members<'a>(BTreeMap<String, &'a RawValue>);
 
     impl<'de> Deserialize<'de> for Members<'de> {
