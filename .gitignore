@@ -20,7 +20,4 @@
 !/.atlas/memex/
 !/.atlas/memex/.gitkeep
 
-# Local Magicite runtime, registry, and custody state.
-/.magicite/
-
 .DS_Store

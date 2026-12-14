@@ -1,0 +1,4 @@
+interface:
+  display_name: "Esuna Hook Setup"
+  short_description: "Verify hook setup and effective readiness"
+  default_prompt: "Use $esuna-hook-setup to check that installing and removing Claude hooks preserves exact setting values."

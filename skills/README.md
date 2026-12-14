@@ -1,37 +1,26 @@
-# Esuna development skills
+# Esuna contributor skills
 
-PRs #6–16 expanded Esuna from byte-preserving compaction and matched local outcome checks through focused search, bounded archive recovery, page sessions, and the 0.15.0 structured output and setup commands. The [roadmap](../docs/ROADMAP.md) and [evaluation results](../evals/OUTCOMES.md) record the evidence and remaining release gates. These six procedures carry the test lessons into the next feature work.
+Choose a skill by the behavior you are changing. See the [roadmap](../docs/ROADMAP.md) for priorities and dependencies and the [outcome history](../evals/OUTCOMES.md) for measured gains and misses.
 
-## Choose a procedure
+| What are you changing? | Skill | Try asking | Pair or boundary |
+|---|---|---|---|
+| Filters or numbered search | [esuna-filter-development](../.agents/skills/esuna-filter-development/SKILL.md) | “Add a focused search preview that keeps every required row.” | Pair with evidence recovery if omitted output must be recovered. Use pipeline parity when shell rewriting changes. |
+| Automatic command rewriting or streaming | [esuna-pipeline-parity](../.agents/skills/esuna-pipeline-parity/SKILL.md) | “Compare the FIFO command through the native shell, Esuna CLI, and Claude hook.” | For hook settings, installation, or doctor readiness use hook setup. |
+| Hook setup, removal, or doctor | [esuna-hook-setup](../.agents/skills/esuna-hook-setup/SKILL.md) | “Use $esuna-hook-setup to verify Esuna preserves unrelated settings during installation and removal.” | The [Claude setup probe](../.agents/skills/esuna-hook-setup/scripts/probe_claude_setup.py) exercises setup and doctor cases against a built Esuna binary. |
+| Missing output, redaction, records, or recovery | [esuna-evidence-recovery](../.agents/skills/esuna-evidence-recovery/SKILL.md) | “Check whether every structured row can be recovered at this byte cap.” | Use filter development when changing first-view selection. |
+| Peer comparisons, cost, or latency | [esuna-local-evaluation](../.agents/skills/esuna-local-evaluation/SKILL.md) | “Compare the candidate and baseline with identical inputs and output limits.” | Pair with the feature skill that defines the behavior and oracle. Local fixtures do not establish provider costs or model solve rates. |
 
-| Procedure | Roadmap | Try asking |
-|---|---|---|
-| [Feature criteria](magicite/esuna-feature-criteria.egr.md) | #17–25 | “Map issue #18’s EARS acceptance IDs to regression tests.” |
-| [Pipeline parity](magicite/esuna-pipeline-parity.egr.md) | #18, #23 | “Check whether the rewritten FIFO command emits its first line before the writer closes.” |
-| [Filter evidence](magicite/esuna-filter-evidence.egr.md) | Search and filtering | “Compare the filtered rows with the full result and archive recovery.” |
-| [Recovery contracts](magicite/esuna-recovery-contracts.egr.md) | #20, #21 | “Check duplicate JSON keys in records and concatenated gzip members in recall.” |
-| [Host lifecycle](magicite/esuna-host-lifecycle.egr.md) | #19, #22 | “Verify hook setup and removal preserve existing settings.” |
-| [Local comparison](magicite/esuna-local-comparison.egr.md) | #24, #25 | “Compare both local arms at the same output cap and report missed evidence.” |
+## Keep roadmap work testable
 
-## Example workflow
+Use the [roadmap issue template](../.github/ISSUE_TEMPLATE/roadmap.md) and [readiness tracker](https://github.com/Rynaro/esuna/issues/17). Preserve existing acceptance IDs and issue dependencies. Keep IDs unique across the tracker and give each criterion one observable `THEN` and a matching `VERIFY`. Run `.eidolons/ramza/bin/ramza-ears-lint ISSUE_FILE` when the linter is installed.
 
-For [issue #18](https://github.com/Rynaro/esuna/issues/18), AC-PIPE-01 checks that the first output line arrives while the writer is still open. Use pipeline parity to compare the rewritten hook path with native shell behavior, then record the command and result against that criterion. The release assessment remains on hold until P0 and P1 evidence in the [readiness tracker](https://github.com/Rynaro/esuna/issues/17) is complete.
+For [#18 AC-PIPE-01](https://github.com/Rynaro/esuna/issues/18), the existing FIFO test is `cargo test --locked --test pipe automatic_pipelines_preserve_early_output_and_exit`. The old rewrite withheld the first bytes until the FIFO writer closed. The fix delivers the expected bytes before acknowledgement, then exits while the writer is still open. The test keeps an eligible `tail` rewrite as a control. The P0 and P1 release hold remains until their acceptance evidence is complete.
 
-## Local use
-
-Read the numbered `Procedure` in a skill directly when working in this repository. Run the checker from the repository root to validate Engram format, body digests, and procedure structure.
+For [#19 AC-CONFIG-01](https://github.com/Rynaro/esuna/issues/19), compare the exact numeric values immediately after installation. A clean uninstall can restore the backup and mask precision loss. Build the binary and pass its path to the probe.
 
 ```sh
-.magicite/venv/bin/magicite --version
-.magicite/venv/bin/python -B scripts/check_magicite_skills.py
+cargo build --locked
+python3 -B .agents/skills/esuna-hook-setup/scripts/probe_claude_setup.py target/debug/esuna
 ```
 
-The engrams are unregistered and pending approval, so use them directly. Reading and checking them requires no custody service. For a fresh checkout, create an environment with Python 3.12 and install the pinned Magicite source.
-
-```sh
-magicite_python=$(python3.12 -c 'import os, sys; print(os.path.realpath(sys.executable))')
-"$magicite_python" -m venv --symlinks .magicite/venv
-.magicite/venv/bin/python -m pip install 'git+https://github.com/Rynaro/magicite.git@38c3a82583abf9806de764f89ac0099ad690933a'
-```
-
-When editing an Engram, recompute both `routing.body_digest` and `origin.content_hashes.body_sha256` over Magicite’s LF-normalized body, beginning after the closing front-matter delimiter and including the final newline. Run the checker again before handing off the change.
+The 0.15.0 baseline loses numeric precision. The probe also tests preservation of a later edit and reproduces the separate [#22](https://github.com/Rynaro/esuna/issues/22) disabled-hook readiness failure. Compare the candidate and record the result for each criterion tested.

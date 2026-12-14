@@ -1,0 +1,4 @@
+interface:
+  display_name: "Esuna Filter Development"
+  short_description: "Build filters that retain required evidence"
+  default_prompt: "Use $esuna-filter-development to compact a new tool's output while preserving a failing diagnostic."

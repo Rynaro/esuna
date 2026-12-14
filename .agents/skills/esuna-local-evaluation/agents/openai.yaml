@@ -1,0 +1,4 @@
+interface:
+  display_name: "Esuna Local Evaluation"
+  short_description: "Measure Esuna changes with matched local runs"
+  default_prompt: "Use $esuna-local-evaluation to measure a feature against a pinned baseline at the same display cap."

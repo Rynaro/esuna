@@ -242,5 +242,4 @@ With sufficient runs, the suite checks for increased turns, cache fracture, cost
 ## Related projects
 
 - [Eidolons](https://github.com/Rynaro/eidolons) is the agent team and development infrastructure vendored in this checkout.
-- [Magicite](https://github.com/Rynaro/magicite) is a local-first skill registry and router.
 - [Crystalium](https://github.com/Rynaro/crystalium) provides persistent memory for MCP agents.

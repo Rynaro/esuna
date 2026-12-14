@@ -1,0 +1,4 @@
+interface:
+  display_name: "Esuna Pipeline Parity"
+  short_description: "Preserve shell and hook execution behavior"
+  default_prompt: "Use $esuna-pipeline-parity to verify a proposed pipeline rewrite against the native shell."
