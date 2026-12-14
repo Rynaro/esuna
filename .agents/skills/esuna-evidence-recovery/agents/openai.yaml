@@ -1,0 +1,4 @@
+interface:
+  display_name: "Esuna Evidence Recovery"
+  short_description: "Verify exact archive and structured recovery"
+  default_prompt: "Use $esuna-evidence-recovery to verify that paged recall returns every matching row in order."

@@ -96,7 +96,7 @@ Local checks compared 25 synthetic recovery cases and four real reports from Car
 
 The [0.15 to 1.0 readiness tracker](https://github.com/Rynaro/esuna/issues/17) organizes the reproduced hardening work. Each issue defines EARS acceptance criteria with stable IDs and a verification method.
 
-Contributor procedures for EARS criteria, shell parity, evidence preservation, recovery, host lifecycle, and local comparisons are indexed in the [Esuna development skills guide](../skills/README.md).
+Focused contributor workflows for filter development, shell parity, hook setup, evidence recovery, and local evaluation are indexed in the [Esuna contributor skills guide](../skills/README.md). Use the roadmap issue template and EARS linter to preserve stable acceptance IDs and verifiable criteria.
 
 | Priority | Issue | Focus |
 |---|---|---|
